@@ -24,7 +24,7 @@ A high-performance, cross-platform image viewer built with Rust. Designed for fa
   - JPEG XL
   - AVIF / AVIFS
   - HEIF / HEIC / HIF
-- **Gigapixel image support** — tiled rendering engine for ultra-high-resolution images (100MP+); only visible tiles are uploaded to GPU, with efficient memory management to keep VRAM usage constant
+- **Gigapixel image support** — tiled rendering engine for ultra-high-resolution images (100MP+), including very large JPEG photos; only visible tiles are uploaded to GPU, with efficient memory management to keep VRAM usage constant
 - **Image Printing** — print images directly from the app.
   - **Windows**: Uses the system native print wizard. Supports high-quality JPEG (95% quality) and automatic alpha flattening.
   - **macOS / Linux**: Automatically exports the image to a perfectly sized, margin-less PDF and opens it with the system default viewer for printing.

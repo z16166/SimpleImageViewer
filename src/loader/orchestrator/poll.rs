@@ -87,8 +87,33 @@ impl ImageLoader {
     }
 
     fn push_local_back_coalesced(&mut self, output: LoaderOutput) {
+        // A later decode failure must not override a success that is still waiting
+        // in the local queue for the same tile and a compatible profile.
+        if self.incoming_failed_tile_superseded_by_queued_success(&output) {
+            return;
+        }
         self.coalesce_local_queue_for_output(&output);
         self.local_queue.push_back(output);
+    }
+
+    fn incoming_failed_tile_superseded_by_queued_success(&self, incoming: &LoaderOutput) -> bool {
+        let LoaderOutput::Tile(new) = incoming else {
+            return false;
+        };
+        if !new.failed {
+            return false;
+        }
+        self.local_queue.iter().any(|queued| match queued {
+            LoaderOutput::Tile(old) => {
+                old.index == new.index
+                    && old.col == new.col
+                    && old.row == new.row
+                    && old.pixel_kind == new.pixel_kind
+                    && !old.failed
+                    && Self::profile_not_lower(&old.decode_profile, &new.decode_profile)
+            }
+            _ => false,
+        })
     }
 
     fn coalesce_local_queue_for_output(&mut self, incoming: &LoaderOutput) {
@@ -129,6 +154,7 @@ impl ImageLoader {
                     && old.row == new.row
                     && old.pixel_kind == new.pixel_kind
                     && Self::profile_not_lower(&old.decode_profile, &new.decode_profile)
+                    && (old.failed || !new.failed)
             }
             (
                 LoaderOutput::Refined {
@@ -300,6 +326,17 @@ mod tests {
         PreviewBundle, PreviewResult, TexturePreviewBufferTag, decode_profile_with_epoch,
     };
 
+    fn tile_output(failed: bool) -> LoaderOutput {
+        LoaderOutput::Tile(crate::loader::TileResult::new(
+            4,
+            1,
+            2,
+            3,
+            crate::loader::TilePixelKind::Hdr,
+            failed,
+        ))
+    }
+
     fn preview_output(index: usize, source_key: u64, stage: PreviewStage) -> LoaderOutput {
         let preview_bundle = match stage {
             PreviewStage::Initial => PreviewBundle::initial(),
@@ -345,5 +382,36 @@ mod tests {
         assert!(ImageLoader::queued_output_replaced_by_incoming(
             &queued, &incoming
         ));
+    }
+
+    #[test]
+    fn local_queue_drops_failed_tile_when_success_already_queued() {
+        let mut loader = ImageLoader::new();
+        loader.test_send_loader_output(tile_output(false));
+        loader.test_send_loader_output(tile_output(true));
+        loader.drain_channel_into_local_queue();
+
+        match loader.poll().expect("queued successful tile") {
+            LoaderOutput::Tile(tile) => assert!(!tile.failed),
+            _ => panic!("expected successful tile result"),
+        }
+        assert!(
+            loader.poll().is_none(),
+            "later failed tile must not override a queued success"
+        );
+    }
+
+    #[test]
+    fn local_queue_replaces_failed_tile_with_later_success() {
+        let mut loader = ImageLoader::new();
+        loader.test_send_loader_output(tile_output(true));
+        loader.test_send_loader_output(tile_output(false));
+        loader.drain_channel_into_local_queue();
+
+        match loader.poll().expect("queued successful tile") {
+            LoaderOutput::Tile(tile) => assert!(!tile.failed),
+            _ => panic!("expected successful tile result"),
+        }
+        assert!(loader.poll().is_none());
     }
 }

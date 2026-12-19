@@ -137,7 +137,7 @@ fn load_by_image_format_from_mmap(
         ),
         image::ImageFormat::Jpeg => load_jpeg_from_mapped(
             path,
-            mmap.as_ref(),
+            Arc::clone(mmap),
             hdr_target_capacity,
             hdr_tone_map,
             false,

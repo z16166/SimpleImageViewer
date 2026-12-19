@@ -30,7 +30,8 @@ use eframe::egui::{self, Color32, Context, Pos2, RichText};
 use rust_i18n::t;
 
 const SETTINGS_TAB_SIDEBAR_WIDTH: f32 = 124.0;
-const SETTINGS_TAB_ITEM_HEIGHT: f32 = 34.0;
+const SETTINGS_TAB_ITEM_HEIGHT: f32 = crate::constants::SETTINGS_TAB_ITEM_HEIGHT;
+const SETTINGS_TAB_ITEM_GAP: f32 = crate::constants::SETTINGS_TAB_ITEM_GAP;
 
 pub fn draw(app: &mut ImageViewerApp, ctx: &Context, frame: &Frame) {
     // [Point 19] Explanatory Comments:
@@ -177,7 +178,12 @@ fn draw_settings_body(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     sidebar_ui.set_min_height(row_h);
-    draw_settings_tabs(app, &mut sidebar_ui);
+    egui::ScrollArea::vertical()
+        .id_salt("settings_tab_sidebar")
+        .auto_shrink([false, false])
+        .show(&mut sidebar_ui, |ui| {
+            draw_settings_tabs(app, ui);
+        });
 
     body_ui.separator();
 
@@ -243,7 +249,7 @@ fn draw_settings_tabs(app: &mut ImageViewerApp, ui: &mut egui::Ui) {
             {
                 app.settings_tab = tab;
             }
-            ui.add_space(2.0);
+            ui.add_space(SETTINGS_TAB_ITEM_GAP);
         }
     });
 }
@@ -324,5 +330,16 @@ fn draw_active_settings_tab(
         SettingsTab::ContextMenu => context_menu::draw_context_menu_tab(app, ui, ctx),
         SettingsTab::System => system::draw_system_tab(app, ui),
         SettingsTab::About => about::draw_about_tab(app, ui),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn settings_tab_count_matches_sidebar_tabs() {
+        assert_eq!(
+            crate::constants::SETTINGS_TAB_COUNT as usize,
+            crate::app::SettingsTab::ALL.len()
+        );
     }
 }

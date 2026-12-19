@@ -61,6 +61,7 @@ fn finish_ultra_hdr_from_primary_rgba(
     bytes: &[u8],
     primary: UltraHdrPrimaryRgba,
     target_hdr_capacity: f32,
+    orientation: u16,
     cancel: Option<&AtomicBool>,
 ) -> Result<HdrImageBuffer, String> {
     let UltraHdrPrimaryRgba {
@@ -93,7 +94,21 @@ fn finish_ultra_hdr_from_primary_rgba(
 
     // Stage boundary before gain-map JPEG decode.
     crate::loader::check_decode_cancel_str(cancel)?;
-    let (gain_width, gain_height, gain_rgba) = libjpeg_turbo::decode_to_rgba(&gain_map_jpeg)?;
+    let (mut gain_width, mut gain_height, mut gain_rgba) =
+        libjpeg_turbo::decode_to_rgba(&gain_map_jpeg)?;
+    // Gain maps usually have no EXIF Orientation of their own; apply the primary tag so
+    // compose sees matching portrait/landscape planes.
+    if orientation > 1 {
+        let oriented = crate::libtiff_loader::apply_orientation_buffer(
+            gain_rgba,
+            gain_width,
+            gain_height,
+            orientation,
+        );
+        gain_width = oriented.0;
+        gain_height = oriented.1;
+        gain_rgba = oriented.2;
+    }
     // Stage boundary before compose / GPU-deferred attach (tone-map happens later on GPU).
     crate::loader::check_decode_cancel_str(cancel)?;
 
@@ -170,7 +185,7 @@ pub(crate) fn decode_ultra_hdr_jpeg_with_optional_embedded_sdr_master(
         }
     }
 
-    finish_ultra_hdr_from_primary_rgba(bytes, primary, target_hdr_capacity, cancel)
+    finish_ultra_hdr_from_primary_rgba(bytes, primary, target_hdr_capacity, orientation, cancel)
 }
 
 /// Ultra HDR JPEG loaded as embedded SDR master only (primary baseline, no gain-map decode).

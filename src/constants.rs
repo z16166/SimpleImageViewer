@@ -31,6 +31,12 @@ pub const ABSOLUTE_MAX_TEXTURE_SIDE: u32 = 8192;
 #[cfg(target_os = "windows")]
 pub const WIC_ABSOLUTE_MAX_SIDE: u32 = ABSOLUTE_MAX_TEXTURE_SIDE * 8;
 
+/// JPEG SOF width/height are 16-bit, so tiled JPEG decode never needs a larger side.
+pub const JPEG_DISK_TILE_MAX_SIDE: u32 = 65535;
+
+/// Soft cap for decoded JPEG tile pixels kept by one disk-backed source.
+pub const JPEG_TILE_CACHE_BUDGET_BYTES: usize = 256 * 1024 * 1024;
+
 /// Maximum pixel count for static full-image decode into a contiguous RGBA buffer.
 /// Malformed headers that claim larger sizes are rejected before allocation (DoS protection).
 /// 256 megapixels * 4 bytes/pixel ~= 1 GiB RGBA upper bound.
@@ -233,7 +239,7 @@ pub const CRASH_DIALOG_FALLBACK_TITLE: &str = "Application Error";
 pub const CRASH_DIALOG_FALLBACK_MSG: &str = "An unexpected error occurred.\n\nDiagnostic info has been copied to the clipboard and saved to the crash report file.";
 
 /// Default position for the settings window.
-/// Golden ratio φ — default settings window uses width / height = φ (landscape).
+/// Golden ratio φ — settings window minimum height uses width / height = φ.
 pub const GOLDEN_RATIO: f32 = 1.618_034;
 /// Minimum width for the settings window.
 pub const SETTINGS_WINDOW_MIN_WIDTH: f32 = 550.0;
@@ -241,10 +247,25 @@ pub const SETTINGS_WINDOW_MIN_WIDTH: f32 = 550.0;
 pub const SETTINGS_WINDOW_DEFAULT_WIDTH: f32 = 580.0;
 /// Maximum width for the settings window.
 pub const SETTINGS_WINDOW_MAX_WIDTH: f32 = 800.0;
-/// Default height for the settings window (`DEFAULT_WIDTH / φ`).
-pub const SETTINGS_WINDOW_DEFAULT_HEIGHT: f32 = SETTINGS_WINDOW_DEFAULT_WIDTH / GOLDEN_RATIO;
+/// Number of tabs in the settings sidebar, including About.
+pub const SETTINGS_TAB_COUNT: u32 = 9;
+/// Height of one settings sidebar tab button.
+pub const SETTINGS_TAB_ITEM_HEIGHT: f32 = 34.0;
+/// Vertical gap between settings sidebar tab buttons.
+pub const SETTINGS_TAB_ITEM_GAP: f32 = 2.0;
+/// Title bar plus window frame so the default settings height can show every tab.
+pub const SETTINGS_WINDOW_CHROME_HEIGHT: f32 = 56.0;
+/// Default height for the settings window: enough to show every sidebar tab, including About.
+pub const SETTINGS_WINDOW_DEFAULT_HEIGHT: f32 = SETTINGS_TAB_COUNT as f32
+    * SETTINGS_TAB_ITEM_HEIGHT
+    + (SETTINGS_TAB_COUNT as f32 - 1.0) * SETTINGS_TAB_ITEM_GAP
+    + SETTINGS_WINDOW_CHROME_HEIGHT;
 /// Minimum height for the settings window (`MIN_WIDTH / φ`).
 pub const SETTINGS_WINDOW_MIN_HEIGHT: f32 = SETTINGS_WINDOW_MIN_WIDTH / GOLDEN_RATIO;
+/// Minimum slideshow transition duration in milliseconds.
+pub const TRANSITION_MS_MIN: u32 = 50;
+/// Maximum slideshow transition duration in milliseconds.
+pub const TRANSITION_MS_MAX: u32 = 10_000;
 
 /// Margin for standard OSD elements.
 pub const OSD_MARGIN: f32 = 12.0;

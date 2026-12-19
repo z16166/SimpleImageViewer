@@ -19,6 +19,7 @@
 mod exr;
 mod formats_misc;
 mod hdr_routing;
+mod jpeg_tiled;
 mod jpeg_ultra;
 mod preview_fallback;
 mod support;

@@ -32,11 +32,10 @@ type OptionalJpegStripResult = Option<Result<JpegStripWithLogicalSize, String>>;
 fn finish_ultra_hdr_loaded(
     _path: &Path,
     hdr: HdrImageBuffer,
-    orientation: u16,
     cancel: Option<&AtomicBool>,
 ) -> Result<ImageData, String> {
     crate::loader::check_decode_cancel_str(cancel)?;
-    let hdr = crate::hdr::ultra_hdr::apply_orientation_to_hdr_buffer(hdr, orientation);
+    // Primary and gain-map planes are oriented during Ultra HDR decode.
     let fallback = DecodedImage::from_hdr_sdr_fallback(
         hdr.width,
         hdr.height,
@@ -68,7 +67,7 @@ pub(crate) fn load_jpeg_with_target_capacity(
     let (mmap, _) = crate::mmap_util::map_file(path)?;
     load_jpeg_from_mapped(
         path,
-        &mmap,
+        Arc::new(mmap),
         hdr_target_capacity,
         hdr_tone_map,
         prefer_embedded_sdr_master,
@@ -89,7 +88,7 @@ pub(crate) fn load_jpeg_primary_attempt(
             let arc = Arc::new(mmap);
             let result = load_jpeg_from_mapped(
                 path,
-                arc.as_ref(),
+                Arc::clone(&arc),
                 hdr_target_capacity,
                 hdr_tone_map,
                 prefer_embedded_sdr_master,
@@ -103,7 +102,7 @@ pub(crate) fn load_jpeg_primary_attempt(
 
 pub(crate) fn load_jpeg_from_mapped(
     path: &Path,
-    mmap: &memmap2::Mmap,
+    mmap: Arc<memmap2::Mmap>,
     hdr_target_capacity: f32,
     hdr_tone_map: HdrToneMapSettings,
     prefer_embedded_sdr_master: bool,
@@ -112,7 +111,7 @@ pub(crate) fn load_jpeg_from_mapped(
     crate::loader::check_decode_cancel_str(cancel)?;
     let decode_capacity = hdr_gain_map_decode_capacity(hdr_target_capacity, &hdr_tone_map);
     if mmap.len() < 3 || !mmap.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        if let Some(brand) = super::detect::bmff_ftyp_brand(mmap)
+        if let Some(brand) = super::detect::bmff_ftyp_brand(&mmap)
             && super::detect::is_motion_video_bmff_brand(&brand)
         {
             return Err(super::detect::motion_video_bmff_error(&brand));
@@ -129,7 +128,7 @@ pub(crate) fn load_jpeg_from_mapped(
     // Some reference JPEGs (e.g. libavif `paris_exif_orientation_5.jpg`) store a raster that already
     // looks like a normal landscape before correction; the tag still requests transpose, so the
     // result can differ from viewers that ignore the tag or use heuristics.
-    let is_ultra_hdr = crate::hdr::ultra_hdr::inspect_ultra_hdr_jpeg_bytes(mmap)
+    let is_ultra_hdr = crate::hdr::ultra_hdr::inspect_ultra_hdr_jpeg_bytes(&mmap)
         .ok()
         .is_some_and(|info| info.is_ultra_hdr);
     if is_ultra_hdr {
@@ -139,7 +138,7 @@ pub(crate) fn load_jpeg_from_mapped(
             hdr_target_capacity,
         );
         match crate::hdr::ultra_hdr::decode_ultra_hdr_jpeg_with_optional_embedded_sdr_master(
-            mmap,
+            &mmap,
             decode_capacity,
             orientation,
             try_embedded_sdr_master,
@@ -165,7 +164,7 @@ pub(crate) fn load_jpeg_from_mapped(
                             path.display()
                         );
                         // fall through to non-tiled path below
-                        return finish_ultra_hdr_loaded(path, hdr, orientation, cancel);
+                        return finish_ultra_hdr_loaded(path, hdr, cancel);
                     };
                     if let Ok(hdr_source) =
                         crate::hdr::ultra_hdr::UltraHdrTiledImageSource::open_from_iso_deferred(
@@ -188,7 +187,7 @@ pub(crate) fn load_jpeg_from_mapped(
                     }
                 }
 
-                return finish_ultra_hdr_loaded(path, hdr, orientation, cancel);
+                return finish_ultra_hdr_loaded(path, hdr, cancel);
             }
             Err(err) => {
                 if err == crate::loader::DECODE_CANCELLED {
@@ -204,10 +203,33 @@ pub(crate) fn load_jpeg_from_mapped(
 
     // Stage boundary before baseline turbo JPEG decode.
     crate::loader::check_decode_cancel_str(cancel)?;
+    let coding = libjpeg_turbo::decode_jpeg_coding_info(&mmap)?;
+    let jpeg_w = coding.width;
+    let jpeg_h = coding.height;
+    if crate::loader::jpeg_tiled::jpeg_should_open_disk_tiles(&coding, orientation) {
+        crate::loader::check_decode_cancel_str(cancel)?;
+        let source = crate::loader::jpeg_tiled::open_jpeg_tiled_source(
+            path,
+            Arc::clone(&mmap),
+            orientation,
+        )?;
+        return Ok(ImageData::Tiled(Arc::new(source)));
+    }
+    if (coding.progressive || coding.lossless)
+        && crate::loader::jpeg_tiled::jpeg_coding_exceeds_static_decode_cap(&coding)
+    {
+        return Err(if coding.progressive {
+            "progressive JPEG is too large for full decode and tiled crop decode is unavailable"
+                .to_string()
+        } else {
+            "lossless JPEG is too large for full decode and tiled crop decode is unavailable"
+                .to_string()
+        });
+    }
+
     // Validate dimensions before allocating the full RGBA buffer (DoS guard).
-    let (jpeg_w, jpeg_h) = libjpeg_turbo::decode_jpeg_dimensions(mmap)?;
     crate::constants::validate_static_decode_dimensions(jpeg_w, jpeg_h)?;
-    let (mut w, mut h, mut pixels) = libjpeg_turbo::decode_to_rgba(mmap)?;
+    let (mut w, mut h, mut pixels) = libjpeg_turbo::decode_to_rgba(&mmap)?;
     crate::loader::check_decode_cancel_str(cancel)?;
 
     if orientation > 1 {

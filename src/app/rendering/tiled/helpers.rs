@@ -466,6 +466,9 @@ pub(crate) fn enqueue_hdr_plane_tile_decode(
         hdr_source,
     } = request;
     let pending_key = tile_pending_key_for_backend(coord, plane_backend);
+    if tm.is_tile_failed(pending_key) {
+        return;
+    }
     if !budget.try_mark_pending(&mut tm.pending_tiles, pending_key, is_primary_visible) {
         return;
     }
@@ -537,6 +540,7 @@ pub(crate) fn draw_hdr_plane_tile_visit(ui: &mut egui::Ui, visit: HdrPlaneTileVi
     let is_primary_visible = primary_visible_coords.contains(&coord);
     let (tile_x, tile_y, tile_w, tile_h) = hdr_tile_cache_key_for_coord(hdr_source.as_ref(), coord);
 
+    let pending_key = tile_pending_key_for_backend(coord, plane_backend);
     let Some(hdr_tile) = hdr_source.cached_tile_rgba32f_arc(tile_x, tile_y, tile_w, tile_h) else {
         enqueue_hdr_plane_tile_decode(
             loader,
@@ -554,6 +558,7 @@ pub(crate) fn draw_hdr_plane_tile_visit(ui: &mut egui::Ui, visit: HdrPlaneTileVi
         );
         return;
     };
+    tm.clear_tile_failed(pending_key);
 
     if !should_draw_tiled_tile_plane_for_backend(plane_backend, TiledPlaneKind::Hdr, true) {
         return;

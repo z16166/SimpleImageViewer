@@ -28,6 +28,8 @@ const TJERR_WARNING: c_int = 0;
 const TJPARAM_SUBSAMP: c_int = 4;
 const TJPARAM_JPEGWIDTH: c_int = 5;
 const TJPARAM_JPEGHEIGHT: c_int = 6;
+const TJPARAM_PROGRESSIVE: c_int = 12;
+const TJPARAM_LOSSLESS: c_int = 15;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -80,6 +82,24 @@ unsafe extern "C" {
     /// Distinguishes warning (non-fatal) from fatal after `tjDecompress*` / `tjDecompressHeader*` returns -1.
     fn tjGetErrorCode(handle: tjhandle) -> c_int;
     fn tjGetScalingFactors(numscalingfactors: *mut c_int) -> *const tjscalingfactor;
+    fn tj3SetCroppingRegion(handle: tjhandle, croppingRegion: tjregion) -> c_int;
+    fn tj3Decompress8(
+        handle: tjhandle,
+        jpegBuf: *const c_uchar,
+        jpegSize: usize,
+        dstBuf: *mut c_uchar,
+        pitch: c_int,
+        pixelFormat: c_int,
+    ) -> c_int;
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+struct tjregion {
+    x: c_int,
+    y: c_int,
+    w: c_int,
+    h: c_int,
 }
 
 /// DCT scaling factor — maps output dimensions to JPEG source dimensions via rational `num / denom`.
@@ -134,9 +154,7 @@ impl Decompressor {
     }
 
     pub fn decompress_header(&self, jpeg_data: &[u8]) -> Result<(i32, i32, TJSAMP), String> {
-        let res = unsafe {
-            tj3DecompressHeader(self.handle, jpeg_data.as_ptr(), jpeg_data.len())
-        };
+        let res = unsafe { tj3DecompressHeader(self.handle, jpeg_data.as_ptr(), jpeg_data.len()) };
         turbo_jpeg_ok(self.handle, res)?;
 
         let width = unsafe { tj3Get(self.handle, TJPARAM_JPEGWIDTH) };
@@ -198,6 +216,172 @@ impl Decompressor {
 
         Ok(dst_buf)
     }
+
+    /// Decode a packed RGBA rectangle from a lossy JPEG.
+    ///
+    /// The crop origin is aligned down to the iMCU grid required by
+    /// `tj3SetCroppingRegion`, then the requested sub-rectangle is copied out.
+    pub fn decompress_rgba_rect(
+        &self,
+        jpeg_data: &[u8],
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>, String> {
+        let (jpeg_w, jpeg_h, subsamp) = self.decompress_header(jpeg_data)?;
+        let jpeg_w = jpeg_w as u32;
+        let jpeg_h = jpeg_h as u32;
+        if width == 0 || height == 0 {
+            return Err("JPEG crop dimensions must be non-zero".to_string());
+        }
+        let Some(x2) = x.checked_add(width) else {
+            return Err(format!("JPEG crop overflow: x={x} w={width}"));
+        };
+        let Some(y2) = y.checked_add(height) else {
+            return Err(format!("JPEG crop overflow: y={y} h={height}"));
+        };
+        if x2 > jpeg_w || y2 > jpeg_h {
+            return Err(format!(
+                "JPEG crop {x},{y} {width}x{height} exceeds image {jpeg_w}x{jpeg_h}"
+            ));
+        }
+
+        let (mcu_w, mcu_h) = imcu_size(subsamp);
+        let aligned_x = x - (x % mcu_w);
+        let aligned_y = y - (y % mcu_h);
+        let aligned_x2 = x2.div_ceil(mcu_w).saturating_mul(mcu_w).min(jpeg_w);
+        let aligned_y2 = y2.div_ceil(mcu_h).saturating_mul(mcu_h).min(jpeg_h);
+        let aligned_w = aligned_x2.saturating_sub(aligned_x);
+        let aligned_h = aligned_y2.saturating_sub(aligned_y);
+        if aligned_w == 0 || aligned_h == 0 {
+            return Err("JPEG aligned crop is empty".to_string());
+        }
+
+        let region = tjregion {
+            x: aligned_x as c_int,
+            y: aligned_y as c_int,
+            w: aligned_w as c_int,
+            h: aligned_h as c_int,
+        };
+        let set_res = unsafe { tj3SetCroppingRegion(self.handle, region) };
+        turbo_jpeg_ok(self.handle, set_res)?;
+        let _crop_guard = CropRegionGuard {
+            handle: self.handle,
+        };
+
+        let buf_len = (aligned_w as u64)
+            .checked_mul(aligned_h as u64)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| format!("JPEG crop buffer overflow: {aligned_w}x{aligned_h}"))?;
+        if buf_len > isize::MAX as u64 {
+            return Err(format!(
+                "JPEG crop buffer overflow: {aligned_w}x{aligned_h}"
+            ));
+        }
+        let mut aligned = vec![0u8; buf_len as usize];
+        let pitch = (aligned_w as c_int)
+            .checked_mul(4)
+            .ok_or_else(|| format!("JPEG crop pitch overflow: {aligned_w}"))?;
+        let dec_res = unsafe {
+            tj3Decompress8(
+                self.handle,
+                jpeg_data.as_ptr(),
+                jpeg_data.len(),
+                aligned.as_mut_ptr(),
+                pitch,
+                TJPF::RGBA as c_int,
+            )
+        };
+        turbo_jpeg_ok(self.handle, dec_res)?;
+
+        if aligned_x == x && aligned_y == y && aligned_w == width && aligned_h == height {
+            return Ok(aligned);
+        }
+
+        let out_len = (width as u64)
+            .checked_mul(height as u64)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(|| format!("JPEG crop output overflow: {width}x{height}"))?
+            as usize;
+        let mut out = vec![0u8; out_len];
+        let src_stride = aligned_w as usize * 4;
+        let dst_stride = width as usize * 4;
+        let x_off = (x - aligned_x) as usize * 4;
+        for row in 0..height as usize {
+            let src_row = (y - aligned_y) as usize + row;
+            let src_start = src_row * src_stride + x_off;
+            let dst_start = row * dst_stride;
+            out[dst_start..dst_start + dst_stride]
+                .copy_from_slice(&aligned[src_start..src_start + dst_stride]);
+        }
+        Ok(out)
+    }
+}
+
+struct CropRegionGuard {
+    handle: tjhandle,
+}
+
+impl Drop for CropRegionGuard {
+    fn drop(&mut self) {
+        let _ = unsafe {
+            tj3SetCroppingRegion(
+                self.handle,
+                tjregion {
+                    x: 0,
+                    y: 0,
+                    w: 0,
+                    h: 0,
+                },
+            )
+        };
+    }
+}
+
+fn imcu_size(subsamp: TJSAMP) -> (u32, u32) {
+    match subsamp {
+        TJSAMP::SAMP_422 => (16, 8),
+        TJSAMP::SAMP_420 => (16, 16),
+        TJSAMP::SAMP_440 => (8, 16),
+        TJSAMP::SAMP_411 => (32, 8),
+        TJSAMP::UNKNOWN | TJSAMP::SAMP_444 | TJSAMP::SAMP_GRAY => (8, 8),
+    }
+}
+
+/// Decode a packed RGBA rectangle from a lossy JPEG.
+pub fn decode_rgba_rect(
+    jpeg_data: &[u8],
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    let decompressor = Decompressor::new()?;
+    decompressor.decompress_rgba_rect(jpeg_data, x, y, width, height)
+}
+
+/// JPEG coding flags read from the TurboJPEG header.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JpegCodingInfo {
+    pub width: u32,
+    pub height: u32,
+    pub progressive: bool,
+    pub lossless: bool,
+}
+
+/// Read JPEG dimensions and whether the stream is progressive or lossless.
+pub fn decode_jpeg_coding_info(jpeg_data: &[u8]) -> Result<JpegCodingInfo, String> {
+    let decompressor = Decompressor::new()?;
+    let (width, height, _) = decompressor.decompress_header(jpeg_data)?;
+    let progressive = unsafe { tj3Get(decompressor.handle, TJPARAM_PROGRESSIVE) } != 0;
+    let lossless = unsafe { tj3Get(decompressor.handle, TJPARAM_LOSSLESS) } != 0;
+    Ok(JpegCodingInfo {
+        width: width as u32,
+        height: height as u32,
+        progressive,
+        lossless,
+    })
 }
 
 impl Drop for Decompressor {
@@ -344,11 +528,12 @@ pub fn decode_to_rgba_with_max_side(
 
 #[cfg(test)]
 mod tests {
-    use super::best_dct_scaled_dims;
-    use super::decode_to_rgba;
-    use super::decode_to_rgba_with_max_side;
     use super::Decompressor;
     use super::TJPF;
+    use super::best_dct_scaled_dims;
+    use super::decode_rgba_rect;
+    use super::decode_to_rgba;
+    use super::decode_to_rgba_with_max_side;
     use std::path::PathBuf;
 
     fn workspace_asset(path: &str) -> PathBuf {
@@ -401,6 +586,33 @@ mod tests {
         let decompressor = Decompressor::new().expect("decompressor");
         // 23171² × 4 exceeds i32::MAX — previously panicked in debug builds.
         let _ = decompressor.decompress(&[], 23_171, 23_171, TJPF::RGBA);
+    }
+
+    #[test]
+    fn decode_rgba_rect_matches_full_decode_crop() {
+        let path = workspace_asset("assets/screenshot.jpg");
+        if !path.is_file() {
+            eprintln!("skip; missing {}", path.display());
+            return;
+        }
+        let bytes = std::fs::read(&path).expect("read fixture JPEG");
+        let (w, h, full) = decode_to_rgba(&bytes).expect("full JPEG decode");
+        let x = 7;
+        let y = 5;
+        let tw = 19;
+        let th = 13;
+        assert!(x + tw <= w && y + th <= h);
+        let crop = decode_rgba_rect(&bytes, x, y, tw, th).expect("crop decode");
+        assert_eq!(crop.len(), tw as usize * th as usize * 4);
+        for row in 0..th as usize {
+            let src = ((y as usize + row) * w as usize + x as usize) * 4;
+            let dst = row * tw as usize * 4;
+            assert_eq!(
+                &crop[dst..dst + tw as usize * 4],
+                &full[src..src + tw as usize * 4],
+                "crop row {row} must match full decode"
+            );
+        }
     }
 
     #[test]

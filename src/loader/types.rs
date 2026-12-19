@@ -225,6 +225,14 @@ pub trait TiledImageSource: Send + Sync {
     }
     /// Extract a rectangular region of the image as RGBA8.
     fn extract_tile(&self, x: u32, y: u32, w: u32, h: u32) -> Arc<Vec<u8>>;
+    /// Extract a tile and report decode failure when the source can distinguish it.
+    ///
+    /// Default implementation treats [`Self::extract_tile`] as success. Disk-backed
+    /// sources that can fail after open should override this so the orchestrator
+    /// does not cache placeholder pixels as a completed tile.
+    fn extract_tile_checked(&self, x: u32, y: u32, w: u32, h: u32) -> Result<Arc<Vec<u8>>, String> {
+        Ok(self.extract_tile(x, y, w, h))
+    }
     /// Generate a downscaled preview of the full image.
     fn generate_preview(&self, max_w: u32, max_h: u32) -> (u32, u32, Vec<u8>);
     /// Downscaled preview representing full-image geometry (embedded EXIF thumbs may be skipped).
@@ -653,9 +661,29 @@ pub struct TileResult {
     pub col: u32,
     pub row: u32,
     pub pixel_kind: TilePixelKind,
+    /// True when decode failed. The UI must not treat this as a ready tile.
+    pub failed: bool,
 }
 
 impl TileResult {
+    pub fn new(
+        index: usize,
+        profile_epoch: u64,
+        col: u32,
+        row: u32,
+        pixel_kind: TilePixelKind,
+        failed: bool,
+    ) -> Self {
+        Self {
+            index,
+            decode_profile: crate::loader::decode_profile_with_epoch(profile_epoch),
+            col,
+            row,
+            pixel_kind,
+            failed,
+        }
+    }
+
     pub fn pending_key(&self) -> crate::tile_cache::PendingTileKey {
         crate::tile_cache::PendingTileKey::new(
             crate::tile_cache::TileCoord {
@@ -667,6 +695,9 @@ impl TileResult {
     }
 
     pub fn should_request_repaint(&self) -> bool {
+        if self.failed {
+            return false;
+        }
         match self.pixel_kind {
             TilePixelKind::Sdr | TilePixelKind::Hdr => true,
         }
