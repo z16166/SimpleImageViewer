@@ -29,10 +29,12 @@ use crate::loader::TiledImageSource;
 use simple_image_viewer::simd_downsample::downsample_rgba8_box;
 
 type TileKey = (u32, u32, u32, u32);
-type TileCache = (
-    HashMap<TileKey, Arc<Vec<u8>>>,
-    crate::lru_order::LruOrder<TileKey>,
-);
+
+struct TileCache {
+    tiles: HashMap<TileKey, Arc<Vec<u8>>>,
+    lru: crate::lru_order::LruOrder<TileKey>,
+    cached_bytes: usize,
+}
 
 #[derive(Clone, Copy)]
 struct PixelRect {
@@ -58,7 +60,6 @@ pub(crate) struct JpegTiledSource {
     display_height: u32,
     orientation: u16,
     cache: Mutex<TileCache>,
-    max_cached_tiles: usize,
 }
 
 pub(crate) fn jpeg_needs_disk_tiles(width: u32, height: u32, orientation: u16) -> bool {
@@ -72,11 +73,31 @@ pub(crate) fn jpeg_needs_disk_tiles(width: u32, height: u32, orientation: u16) -
         || pixel_count > crate::constants::MAX_STATIC_FULL_DECODE_PIXELS
 }
 
+pub(crate) fn jpeg_should_open_disk_tiles(
+    coding: &libjpeg_turbo::JpegCodingInfo,
+    orientation: u16,
+) -> bool {
+    // Crop decode is baseline/lossy only. Progressive and lossless JPEGs stay on the
+    // full-decode path unless they exceed the static buffer cap.
+    jpeg_needs_disk_tiles(coding.width, coding.height, orientation)
+        && !coding.progressive
+        && !coding.lossless
+}
+
+pub(crate) fn jpeg_coding_exceeds_static_decode_cap(
+    coding: &libjpeg_turbo::JpegCodingInfo,
+) -> bool {
+    let Some(pixel_count) = (coding.width as u64).checked_mul(coding.height as u64) else {
+        return true;
+    };
+    pixel_count > crate::constants::MAX_STATIC_FULL_DECODE_PIXELS
+}
+
 pub(crate) fn open_jpeg_tiled_source(
     path: &Path,
+    mmap: Arc<Mmap>,
     orientation: u16,
 ) -> Result<JpegTiledSource, String> {
-    let (mmap, _) = crate::mmap_util::map_file(path)?;
     let coding = libjpeg_turbo::decode_jpeg_coding_info(&mmap)?;
     if coding.width == 0 || coding.height == 0 {
         return Err(format!(
@@ -105,25 +126,29 @@ pub(crate) fn open_jpeg_tiled_source(
 
     let (display_width, display_height) =
         oriented_dimensions(coding.width, coding.height, orientation);
-    let tile_bytes = crate::tile_cache::get_tile_size() as usize;
-    let tile_bytes = tile_bytes
-        .checked_mul(tile_bytes)
-        .and_then(|pixels| pixels.checked_mul(RGBA_CHANNELS))
-        .unwrap_or(JPEG_TILE_CACHE_BUDGET_BYTES);
-    let max_cached_tiles = (JPEG_TILE_CACHE_BUDGET_BYTES / tile_bytes.max(1)).max(8);
-
-    Ok(JpegTiledSource {
+    let source = JpegTiledSource {
         path: path.to_path_buf(),
-        mmap: Arc::new(mmap),
+        mmap,
         physical_width: coding.width,
         physical_height: coding.height,
         display_width,
         display_height,
         orientation,
-        cache: Mutex::new((HashMap::new(), crate::lru_order::LruOrder::default())),
-        max_cached_tiles,
-    })
+        cache: Mutex::new(TileCache {
+            tiles: HashMap::new(),
+            lru: crate::lru_order::LruOrder::default(),
+            cached_bytes: 0,
+        }),
+    };
+    let probe_w = display_width.min(JPEG_TILE_PROBE_SIDE);
+    let probe_h = display_height.min(JPEG_TILE_PROBE_SIDE);
+    source.decode_display_tile(0, 0, probe_w, probe_h)?;
+    Ok(source)
 }
+
+/// Side length of the open-time crop probe. Large enough to cover one iMCU, small enough
+/// to keep the extra decode cheap.
+const JPEG_TILE_PROBE_SIDE: u32 = 16;
 
 impl JpegTiledSource {
     fn decode_display_tile(&self, x: u32, y: u32, w: u32, h: u32) -> Result<Vec<u8>, String> {
@@ -148,13 +173,13 @@ impl JpegTiledSource {
         remap_physical_crop_to_display_tile(&physical, physical_rect, display, oriented)
     }
 
-    fn cached_tile(&self, x: u32, y: u32, w: u32, h: u32) -> Arc<Vec<u8>> {
+    fn cached_tile(&self, x: u32, y: u32, w: u32, h: u32) -> Result<Arc<Vec<u8>>, String> {
         let key = (x, y, w, h);
         {
             let mut guard = self.cache.lock();
-            if let Some(hit) = guard.0.get(&key).map(Arc::clone) {
-                guard.1.touch(key);
-                return hit;
+            if let Some(hit) = guard.tiles.get(&key).map(Arc::clone) {
+                guard.lru.touch(key);
+                return Ok(hit);
             }
         }
 
@@ -165,22 +190,33 @@ impl JpegTiledSource {
                     "[{}] JPEG tile decode failed at {x},{y} {w}x{h}: {err}",
                     self.path.display()
                 );
-                zeroed_tile(w, h)
+                return Err(err);
             }
         };
         let data = Arc::new(decoded);
+        let inserted_bytes = data.len();
 
         let mut guard = self.cache.lock();
-        while guard.1.len() >= self.max_cached_tiles {
-            if let Some(oldest) = guard.1.pop_oldest() {
-                guard.0.remove(&oldest);
-            } else {
-                break;
-            }
+        if let Some(existing) = guard.tiles.get(&key).map(Arc::clone) {
+            guard.lru.touch(key);
+            return Ok(existing);
         }
-        guard.0.insert(key, Arc::clone(&data));
-        guard.1.touch(key);
-        data
+        evict_tile_cache_to_budget(&mut guard, JPEG_TILE_CACHE_BUDGET_BYTES, inserted_bytes);
+        guard.cached_bytes = guard.cached_bytes.saturating_add(inserted_bytes);
+        guard.tiles.insert(key, Arc::clone(&data));
+        guard.lru.touch(key);
+        Ok(data)
+    }
+}
+
+fn evict_tile_cache_to_budget(cache: &mut TileCache, budget: usize, incoming_bytes: usize) {
+    while cache.cached_bytes.saturating_add(incoming_bytes) > budget {
+        let Some(oldest) = cache.lru.pop_oldest() else {
+            break;
+        };
+        if let Some(removed) = cache.tiles.remove(&oldest) {
+            cache.cached_bytes = cache.cached_bytes.saturating_sub(removed.len());
+        }
     }
 }
 
@@ -194,17 +230,28 @@ impl TiledImageSource for JpegTiledSource {
     }
 
     fn extract_tile(&self, x: u32, y: u32, w: u32, h: u32) -> Arc<Vec<u8>> {
+        match self.extract_tile_checked(x, y, w, h) {
+            Ok(pixels) => pixels,
+            Err(_) if w == 0 || h == 0 => Arc::new(Vec::new()),
+            Err(_) => Arc::new(zeroed_tile(w, h)),
+        }
+    }
+
+    fn extract_tile_checked(&self, x: u32, y: u32, w: u32, h: u32) -> Result<Arc<Vec<u8>>, String> {
         if w == 0 || h == 0 {
-            return Arc::new(Vec::new());
+            return Ok(Arc::new(Vec::new()));
         }
         let Some(end_x) = x.checked_add(w) else {
-            return Arc::new(zeroed_tile(w, h));
+            return Err(format!("JPEG tile overflow: x={x} w={w}"));
         };
         let Some(end_y) = y.checked_add(h) else {
-            return Arc::new(zeroed_tile(w, h));
+            return Err(format!("JPEG tile overflow: y={y} h={h}"));
         };
         if end_x > self.display_width || end_y > self.display_height {
-            return Arc::new(zeroed_tile(w, h));
+            return Err(format!(
+                "JPEG tile {x},{y} {w}x{h} exceeds image {}x{}",
+                self.display_width, self.display_height
+            ));
         }
         self.cached_tile(x, y, w, h)
     }
@@ -353,4 +400,28 @@ fn zeroed_tile(w: u32, h: u32) -> Vec<u8> {
         .and_then(|pixels| pixels.checked_mul(RGBA_CHANNELS))
         .unwrap_or(0);
     vec![0u8; len]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TileCache, evict_tile_cache_to_budget};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    #[test]
+    fn tile_cache_evicts_by_actual_bytes_not_open_time_tile_size() {
+        let mut cache = TileCache {
+            tiles: HashMap::new(),
+            lru: crate::lru_order::LruOrder::default(),
+            cached_bytes: 0,
+        };
+        let first = Arc::new(vec![1u8; 8]);
+        cache.tiles.insert((0, 0, 1, 1), Arc::clone(&first));
+        cache.lru.touch((0, 0, 1, 1));
+        cache.cached_bytes = 8;
+
+        evict_tile_cache_to_budget(&mut cache, 10, 8);
+        assert!(cache.tiles.is_empty());
+        assert_eq!(cache.cached_bytes, 0);
+    }
 }

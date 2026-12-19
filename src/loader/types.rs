@@ -225,6 +225,14 @@ pub trait TiledImageSource: Send + Sync {
     }
     /// Extract a rectangular region of the image as RGBA8.
     fn extract_tile(&self, x: u32, y: u32, w: u32, h: u32) -> Arc<Vec<u8>>;
+    /// Extract a tile and report decode failure when the source can distinguish it.
+    ///
+    /// Default implementation treats [`Self::extract_tile`] as success. Disk-backed
+    /// sources that can fail after open should override this so the orchestrator
+    /// does not cache placeholder pixels as a completed tile.
+    fn extract_tile_checked(&self, x: u32, y: u32, w: u32, h: u32) -> Result<Arc<Vec<u8>>, String> {
+        Ok(self.extract_tile(x, y, w, h))
+    }
     /// Generate a downscaled preview of the full image.
     fn generate_preview(&self, max_w: u32, max_h: u32) -> (u32, u32, Vec<u8>);
     /// Downscaled preview representing full-image geometry (embedded EXIF thumbs may be skipped).

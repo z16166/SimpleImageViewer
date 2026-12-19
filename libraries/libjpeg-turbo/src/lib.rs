@@ -266,6 +266,9 @@ impl Decompressor {
         };
         let set_res = unsafe { tj3SetCroppingRegion(self.handle, region) };
         turbo_jpeg_ok(self.handle, set_res)?;
+        let _crop_guard = CropRegionGuard {
+            handle: self.handle,
+        };
 
         let buf_len = (aligned_w as u64)
             .checked_mul(aligned_h as u64)
@@ -291,18 +294,6 @@ impl Decompressor {
             )
         };
         turbo_jpeg_ok(self.handle, dec_res)?;
-        let clear_res = unsafe {
-            tj3SetCroppingRegion(
-                self.handle,
-                tjregion {
-                    x: 0,
-                    y: 0,
-                    w: 0,
-                    h: 0,
-                },
-            )
-        };
-        turbo_jpeg_ok(self.handle, clear_res)?;
 
         if aligned_x == x && aligned_y == y && aligned_w == width && aligned_h == height {
             return Ok(aligned);
@@ -325,6 +316,26 @@ impl Decompressor {
                 .copy_from_slice(&aligned[src_start..src_start + dst_stride]);
         }
         Ok(out)
+    }
+}
+
+struct CropRegionGuard {
+    handle: tjhandle,
+}
+
+impl Drop for CropRegionGuard {
+    fn drop(&mut self) {
+        let _ = unsafe {
+            tj3SetCroppingRegion(
+                self.handle,
+                tjregion {
+                    x: 0,
+                    y: 0,
+                    w: 0,
+                    h: 0,
+                },
+            )
+        };
     }
 }
 

@@ -446,7 +446,33 @@ impl ImageLoader {
                             TileDecodeSource::Sdr(source) => {
                                 #[cfg(feature = "tile-debug")]
                                 let t0 = std::time::Instant::now();
-                                let pixels = source.extract_tile(x, y, tw, th);
+                                let pixels = match source.extract_tile_checked(x, y, tw, th) {
+                                    Ok(pixels) => pixels,
+                                    Err(err) => {
+                                        log::warn!(
+                                            "[tile-worker-{}] SDR tile decode failed index={} epoch={} coord=({},{}): {}",
+                                            i,
+                                            request.index,
+                                            request.profile_epoch,
+                                            request.col,
+                                            request.row,
+                                            err
+                                        );
+                                        let mut set = flight.lock();
+                                        set.remove(&tile_key);
+                                        drop(set);
+                                        let _ = tx.send(LoaderOutput::Tile(TileResult {
+                                            index: request.index,
+                                            decode_profile: crate::loader::decode_profile_with_epoch(
+                                                request.profile_epoch,
+                                            ),
+                                            col: request.col,
+                                            row: request.row,
+                                            pixel_kind,
+                                        }));
+                                        continue;
+                                    }
+                                };
                                 #[cfg(feature = "tile-debug")]
                                 {
                                     let decode_ms = t0.elapsed().as_millis();

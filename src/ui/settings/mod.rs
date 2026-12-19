@@ -332,3 +332,14 @@ fn draw_active_settings_tab(
         SettingsTab::About => about::draw_about_tab(app, ui),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn settings_tab_count_matches_sidebar_tabs() {
+        assert_eq!(
+            crate::constants::SETTINGS_TAB_COUNT as usize,
+            crate::app::SettingsTab::ALL.len()
+        );
+    }
+}

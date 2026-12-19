@@ -204,6 +204,80 @@ impl crate::hdr::tiled::HdrTiledSource for FailingHdrTiledSource {
     }
 }
 
+struct FailingSdrTiledSource;
+
+impl crate::loader::TiledImageSource for FailingSdrTiledSource {
+    fn width(&self) -> u32 {
+        crate::tile_cache::get_tile_size()
+    }
+
+    fn height(&self) -> u32 {
+        crate::tile_cache::get_tile_size()
+    }
+
+    fn extract_tile(&self, _x: u32, _y: u32, w: u32, h: u32) -> Arc<Vec<u8>> {
+        Arc::new(vec![0; w as usize * h as usize * 4])
+    }
+
+    fn extract_tile_checked(
+        &self,
+        _x: u32,
+        _y: u32,
+        _w: u32,
+        _h: u32,
+    ) -> Result<Arc<Vec<u8>>, String> {
+        Err("decode failed".to_string())
+    }
+
+    fn generate_preview(&self, _max_w: u32, _max_h: u32) -> (u32, u32, Vec<u8>) {
+        (0, 0, Vec::new())
+    }
+
+    fn full_pixels(&self) -> Option<Arc<Vec<u8>>> {
+        None
+    }
+}
+
+#[test]
+fn request_tile_does_not_cache_failed_sdr_tile() {
+    let loader = ImageLoader::new();
+    let index = 91;
+    let source: Arc<dyn crate::loader::TiledImageSource> = Arc::new(FailingSdrTiledSource);
+    crate::tile_cache::PIXEL_CACHE.write().remove_image(index);
+
+    loader.request_tile(
+        index,
+        crate::loader::decode_profile_stub(),
+        1,
+        TileDecodeSource::Sdr(source),
+        0,
+        0,
+    );
+
+    let output = loader
+        .rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("SDR failed tile result");
+    match output {
+        LoaderOutput::Tile(tile) => {
+            assert_eq!(tile.index, index);
+            assert_eq!(tile.col, 0);
+            assert_eq!(tile.row, 0);
+            assert_eq!(tile.pixel_kind, TilePixelKind::Sdr);
+        }
+        _ => panic!("expected SDR tile output after decode failure"),
+    }
+
+    let cached = crate::tile_cache::PIXEL_CACHE
+        .read()
+        .contains_tile(index, crate::tile_cache::TileCoord { col: 0, row: 0 });
+    crate::tile_cache::PIXEL_CACHE.write().remove_image(index);
+    assert!(
+        !cached,
+        "failed SDR tile decode must not be stored in PIXEL_CACHE"
+    );
+}
+
 #[test]
 fn request_tile_reports_ready_when_hdr_decode_fails() {
     let loader = ImageLoader::new();

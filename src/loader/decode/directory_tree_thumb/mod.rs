@@ -634,7 +634,7 @@ fn open_image_data_for_directory_tree_thumb(
                 if let Some(mmap) = file_mmap.clone() {
                     let result = super::jpeg::load_jpeg_from_mapped(
                         path,
-                        mmap.as_ref(),
+                        Arc::clone(&mmap),
                         hdr_target_capacity,
                         hdr_tone_map,
                         false,

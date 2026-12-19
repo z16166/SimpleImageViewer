@@ -98,27 +98,128 @@ fn gain_map_corpora_samples_load_as_static_hdr() {
     }
 }
 
+fn encode_pattern_jpeg(width: u32, height: u32, seed: [u8; 3]) -> Vec<u8> {
+    let mut img = image::RgbImage::new(width, height);
+    for (x, y, pixel) in img.enumerate_pixels_mut() {
+        *pixel = image::Rgb([
+            seed[0].wrapping_add((x * 17 + y * 3) as u8),
+            seed[1].wrapping_add((y * 13 + x * 5) as u8),
+            seed[2].wrapping_add((x * 9 + y * 11) as u8),
+        ]);
+    }
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+        .encode_image(&img)
+        .expect("encode test JPEG");
+    jpeg
+}
+
+fn insert_app1_after_soi(jpeg: &[u8], payload: &[u8]) -> Vec<u8> {
+    let len = u16::try_from(payload.len() + 2).expect("APP1 payload fits");
+    let mut out = Vec::with_capacity(jpeg.len() + payload.len() + 4);
+    out.extend_from_slice(&jpeg[..2]);
+    out.extend_from_slice(&[0xFF, 0xE1]);
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(payload);
+    out.extend_from_slice(&jpeg[2..]);
+    out
+}
+
+fn xmp_app1_payload(xmp: &str) -> Vec<u8> {
+    let mut payload = b"http://ns.adobe.com/xap/1.0/\0".to_vec();
+    payload.extend_from_slice(xmp.as_bytes());
+    payload
+}
+
+fn exif_orientation_payload(orientation: u16) -> Vec<u8> {
+    let mut payload = b"Exif\0\0".to_vec();
+    payload.extend_from_slice(&[
+        b'I', b'I', 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x12, 0x01, 0x03, 0x00, 0x01,
+        0x00, 0x00, 0x00,
+    ]);
+    payload.extend_from_slice(&orientation.to_le_bytes());
+    payload.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    payload
+}
+
+fn synthetic_oriented_ultra_hdr_jpeg() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    let gain_plain = encode_pattern_jpeg(16, 8, [180, 40, 40]);
+    let mut gain = gain_plain.clone();
+    let gain_xmp = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+<rdf:RDF>
+<rdf:Description xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0" hdrgm:GainMapMax="1.0" hdrgm:HDRCapacityMax="1.0"/>
+</rdf:RDF>
+</x:xmpmeta>"#;
+    gain = insert_app1_after_soi(&gain, &xmp_app1_payload(gain_xmp));
+
+    let primary_plain = encode_pattern_jpeg(32, 16, [32, 64, 96]);
+    let mut primary = primary_plain.clone();
+    let primary_xmp = format!(
+        r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+<rdf:RDF>
+<rdf:Description xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0"/>
+<Container:Directory>
+<Container:Item Item:Mime="image/jpeg" Item:Semantic="GainMap" Item:Length="{}"/>
+</Container:Directory>
+</rdf:RDF>
+</x:xmpmeta>"#,
+        gain.len()
+    );
+    primary = insert_app1_after_soi(&primary, &xmp_app1_payload(&primary_xmp));
+    primary = insert_app1_after_soi(&primary, &exif_orientation_payload(6));
+    primary.extend_from_slice(&gain);
+    (primary, primary_plain, gain_plain)
+}
+
 #[test]
 fn issue194_ultra_hdr_orientation_aligns_gain_map_with_primary() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/data/issue194_ultra_hdr_orientation.jpg");
-    if !path.is_file() {
-        eprintln!("skip: tests/data/issue194_ultra_hdr_orientation.jpg missing");
-        return;
-    }
+    let (bytes, primary_jpeg, gain_jpeg_plain) = synthetic_oriented_ultra_hdr_jpeg();
+    let path = std::env::temp_dir().join(format!(
+        "siv_issue194_ultra_hdr_orientation_{}.jpg",
+        std::process::id()
+    ));
+    std::fs::write(&path, &bytes).expect("write synthetic Ultra HDR JPEG");
     assert_eq!(crate::metadata_utils::get_exif_orientation(&path), 6);
-    let image_data = load_jpeg(&path).expect("load issue 194 Ultra HDR JPEG");
+    let image_data =
+        load_jpeg(&path).unwrap_or_else(|err| panic!("load synthetic Ultra HDR: {err}"));
+    let _ = std::fs::remove_file(&path);
     let ImageData::Hdr { hdr, fallback } = image_data else {
-        panic!("expected HDR image data for issue 194 Ultra HDR JPEG");
+        panic!("expected HDR image data for synthetic Ultra HDR JPEG");
     };
-    assert_eq!((hdr.width, hdr.height), (2736, 3648));
-    assert_eq!((fallback.width, fallback.height), (2736, 3648));
+    assert_eq!((hdr.width, hdr.height), (16, 32));
+    assert_eq!((fallback.width, fallback.height), (16, 32));
     let iso = iso_deferred_from_metadata(&hdr.metadata).expect("iso deferred gain map");
-    assert!(
-        iso.gain_height > iso.gain_width,
-        "gain map must follow primary EXIF orientation 6, got {}x{}",
-        iso.gain_width,
-        iso.gain_height
+    assert_eq!((iso.gain_width, iso.gain_height), (8, 16));
+
+    let (primary_w, primary_h, primary_rgba) =
+        libjpeg_turbo::decode_to_rgba(&primary_jpeg).expect("decode synthetic primary");
+    let (oriented_pw, oriented_ph, oriented_primary) =
+        crate::libtiff_loader::apply_orientation_buffer(primary_rgba, primary_w, primary_h, 6);
+    assert_eq!(
+        (oriented_pw, oriented_ph),
+        (fallback.width, fallback.height)
+    );
+    assert_eq!(iso.sdr_rgba.as_slice(), oriented_primary.as_slice());
+    assert_eq!(fallback.rgba(), oriented_primary.as_slice());
+
+    let gain_jpeg = crate::hdr::ultra_hdr::extract_gain_map_jpeg_bytes(&bytes)
+        .expect("extract synthetic gain map");
+    let (gain_w, gain_h, gain_rgba) =
+        libjpeg_turbo::decode_to_rgba(&gain_jpeg).expect("decode synthetic gain map");
+    let (_, _, gain_plain_rgba) =
+        libjpeg_turbo::decode_to_rgba(&gain_jpeg_plain).expect("decode plain gain map");
+    assert_eq!(gain_rgba, gain_plain_rgba);
+    let (oriented_w, oriented_h, oriented_gain) =
+        crate::libtiff_loader::apply_orientation_buffer(gain_rgba, gain_w, gain_h, 6);
+    assert_eq!((oriented_w, oriented_h), (iso.gain_width, iso.gain_height));
+    assert_eq!(iso.gain_rgba.as_slice(), oriented_gain.as_slice());
+
+    let (_, _, oriented_wrong) =
+        crate::libtiff_loader::apply_orientation_buffer(gain_plain_rgba, gain_w, gain_h, 8);
+    assert_ne!(
+        iso.gain_rgba.as_slice(),
+        oriented_wrong.as_slice(),
+        "orientation 6 and 8 must be distinguishable on a patterned gain map"
     );
 }
 
