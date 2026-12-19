@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Windows packages**: Windows builds include an updated AV1 decoder.
+
 ## [3.1.7] - 2026-12-19
 
 ### Fixed
