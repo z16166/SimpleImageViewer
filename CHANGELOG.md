@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.1.7] - 2026-12-19
+
+### Fixed
+- **Slideshow transition length**: Transition duration can be set and kept up to 10 seconds.
+- **Settings window**: The default Settings window is tall enough to show About, and the tab list scrolls only when needed.
+- **Ultra HDR photos with rotation**: Gain-map HDR now follows the same orientation as the main photo.
+- **Very large JPEG photos**: Huge baseline JPEGs, including images too large to decode all at once, can be opened and zoomed in to original detail.
+
 ## [3.1.6] - 2026-10-24
 
 ### Improved

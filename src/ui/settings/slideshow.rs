@@ -285,7 +285,12 @@ fn draw_transitions_section(app: &mut ImageViewerApp, ui: &mut egui::Ui) {
                     let duration_resp = super::add_slider(
                         ui,
                         TRANSITIONS_SLIDER_VALUE_WIDTH,
-                        egui::Slider::new(&mut app.settings.transition_ms, 50..=2000).suffix("ms"),
+                        egui::Slider::new(
+                            &mut app.settings.transition_ms,
+                            crate::constants::TRANSITION_MS_MIN
+                                ..=crate::constants::TRANSITION_MS_MAX,
+                        )
+                        .suffix("ms"),
                         super::SliderTrackMode::Elastic,
                     );
                     transition_ms_committed = slider_or_drag_committed(&duration_resp);

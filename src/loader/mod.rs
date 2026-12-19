@@ -21,6 +21,7 @@ mod decode_cancel;
 mod decode_profile;
 pub(crate) mod embedded_sdr_fallback;
 mod hdr_fallback;
+mod jpeg_tiled;
 mod metadata;
 mod orchestrator;
 mod orientation;

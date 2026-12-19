@@ -919,28 +919,36 @@ impl Settings {
         self.tree_nav_selected_dir = self.last_image_dir.clone();
     }
 
+    pub(crate) fn normalize_loaded(s: Self) -> Self {
+        let hdr_sdr_white_nits = s.hdr_sdr_white_nits.clamp(80.0, 400.0);
+        let hdr_max_display_nits = s
+            .hdr_max_display_nits
+            .clamp(100.0, 10_000.0)
+            .max(hdr_sdr_white_nits);
+        let mut merged = Self {
+            auto_switch_interval: s.auto_switch_interval.clamp(0.5, 300.0),
+            volume: s.volume.clamp(0.0, 1.0),
+            font_size: s.font_size.clamp(12.0, 72.0),
+            transition_ms: s.transition_ms.clamp(
+                crate::constants::TRANSITION_MS_MIN,
+                crate::constants::TRANSITION_MS_MAX,
+            ),
+            hdr_exposure_ev_native: s.hdr_exposure_ev_native.clamp(-8.0, 8.0),
+            hdr_exposure_ev_sdr: s.hdr_exposure_ev_sdr.clamp(-8.0, 8.0),
+            hdr_sdr_white_nits,
+            hdr_max_display_nits,
+            ..s
+        };
+        merged.normalize_browse_directory_fields();
+        merged
+    }
+
     pub fn load() -> Self {
         let path = settings_path();
         if let Ok(text) = std::fs::read_to_string(&path) {
             match serde_yaml::from_str::<Self>(&text) {
                 Ok(s) => {
-                    let hdr_sdr_white_nits = s.hdr_sdr_white_nits.clamp(80.0, 400.0);
-                    let hdr_max_display_nits = s
-                        .hdr_max_display_nits
-                        .clamp(100.0, 10_000.0)
-                        .max(hdr_sdr_white_nits);
-                    let mut merged = Self {
-                        auto_switch_interval: s.auto_switch_interval.clamp(0.5, 300.0),
-                        volume: s.volume.clamp(0.0, 1.0),
-                        font_size: s.font_size.clamp(12.0, 72.0),
-                        transition_ms: s.transition_ms.clamp(50, 5000),
-                        hdr_exposure_ev_native: s.hdr_exposure_ev_native.clamp(-8.0, 8.0),
-                        hdr_exposure_ev_sdr: s.hdr_exposure_ev_sdr.clamp(-8.0, 8.0),
-                        hdr_sdr_white_nits,
-                        hdr_max_display_nits,
-                        ..s
-                    };
-                    merged.normalize_browse_directory_fields();
+                    let merged = Self::normalize_loaded(s);
                     #[cfg(feature = "preload-debug")]
                     log::info!(
                         "[PreloadDebug][Panel] settings loaded path={:?} folder={:?} list={:?} embedded={:?}",
@@ -1070,6 +1078,14 @@ mod tests {
         );
         assert!(settings.tree_nav_selected_dir.is_none());
         assert!(settings.tree_nav_selected_namespace_path.is_none());
+    }
+
+    #[test]
+    fn loaded_transition_ms_keeps_values_up_to_ten_seconds() {
+        let settings: Settings =
+            serde_yaml::from_str("transition_ms: 10000").expect("deserialize transition_ms");
+        let normalized = Settings::normalize_loaded(settings);
+        assert_eq!(normalized.transition_ms, 10_000);
     }
 
     #[test]

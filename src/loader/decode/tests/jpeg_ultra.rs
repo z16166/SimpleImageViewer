@@ -99,6 +99,30 @@ fn gain_map_corpora_samples_load_as_static_hdr() {
 }
 
 #[test]
+fn issue194_ultra_hdr_orientation_aligns_gain_map_with_primary() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/issue194_ultra_hdr_orientation.jpg");
+    if !path.is_file() {
+        eprintln!("skip: tests/data/issue194_ultra_hdr_orientation.jpg missing");
+        return;
+    }
+    assert_eq!(crate::metadata_utils::get_exif_orientation(&path), 6);
+    let image_data = load_jpeg(&path).expect("load issue 194 Ultra HDR JPEG");
+    let ImageData::Hdr { hdr, fallback } = image_data else {
+        panic!("expected HDR image data for issue 194 Ultra HDR JPEG");
+    };
+    assert_eq!((hdr.width, hdr.height), (2736, 3648));
+    assert_eq!((fallback.width, fallback.height), (2736, 3648));
+    let iso = iso_deferred_from_metadata(&hdr.metadata).expect("iso deferred gain map");
+    assert!(
+        iso.gain_height > iso.gain_width,
+        "gain map must follow primary EXIF orientation 6, got {}x{}",
+        iso.gain_width,
+        iso.gain_height
+    );
+}
+
+#[test]
 fn paris_exif_orientation_5_jpeg_loads_transposed_dimensions() {
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/paris_exif_orientation_5.jpg");

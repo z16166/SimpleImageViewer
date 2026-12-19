@@ -32,11 +32,10 @@ type OptionalJpegStripResult = Option<Result<JpegStripWithLogicalSize, String>>;
 fn finish_ultra_hdr_loaded(
     _path: &Path,
     hdr: HdrImageBuffer,
-    orientation: u16,
     cancel: Option<&AtomicBool>,
 ) -> Result<ImageData, String> {
     crate::loader::check_decode_cancel_str(cancel)?;
-    let hdr = crate::hdr::ultra_hdr::apply_orientation_to_hdr_buffer(hdr, orientation);
+    // Primary and gain-map planes are oriented during Ultra HDR decode.
     let fallback = DecodedImage::from_hdr_sdr_fallback(
         hdr.width,
         hdr.height,
@@ -165,7 +164,7 @@ pub(crate) fn load_jpeg_from_mapped(
                             path.display()
                         );
                         // fall through to non-tiled path below
-                        return finish_ultra_hdr_loaded(path, hdr, orientation, cancel);
+                        return finish_ultra_hdr_loaded(path, hdr, cancel);
                     };
                     if let Ok(hdr_source) =
                         crate::hdr::ultra_hdr::UltraHdrTiledImageSource::open_from_iso_deferred(
@@ -188,7 +187,7 @@ pub(crate) fn load_jpeg_from_mapped(
                     }
                 }
 
-                return finish_ultra_hdr_loaded(path, hdr, orientation, cancel);
+                return finish_ultra_hdr_loaded(path, hdr, cancel);
             }
             Err(err) => {
                 if err == crate::loader::DECODE_CANCELLED {
@@ -204,8 +203,14 @@ pub(crate) fn load_jpeg_from_mapped(
 
     // Stage boundary before baseline turbo JPEG decode.
     crate::loader::check_decode_cancel_str(cancel)?;
-    // Validate dimensions before allocating the full RGBA buffer (DoS guard).
     let (jpeg_w, jpeg_h) = libjpeg_turbo::decode_jpeg_dimensions(mmap)?;
+    if crate::loader::jpeg_tiled::jpeg_needs_disk_tiles(jpeg_w, jpeg_h, orientation) {
+        crate::loader::check_decode_cancel_str(cancel)?;
+        let source = crate::loader::jpeg_tiled::open_jpeg_tiled_source(path, orientation)?;
+        return Ok(ImageData::Tiled(Arc::new(source)));
+    }
+
+    // Validate dimensions before allocating the full RGBA buffer (DoS guard).
     crate::constants::validate_static_decode_dimensions(jpeg_w, jpeg_h)?;
     let (mut w, mut h, mut pixels) = libjpeg_turbo::decode_to_rgba(mmap)?;
     crate::loader::check_decode_cancel_str(cancel)?;
