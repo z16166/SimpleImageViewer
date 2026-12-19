@@ -391,6 +391,9 @@ pub struct TileManager {
 
     /// Tiles currently being decoded in the background.
     pub pending_tiles: HashSet<PendingTileKey>,
+    /// Tiles whose last decode failed. Held until the view or source changes so a
+    /// persistently bad region is not re-decoded every frame.
+    failed_tiles: HashSet<PendingTileKey>,
 
     /// GPU tiles eligible for eviction (oldest first).
     evictable_lru: crate::lru_order::LruOrder<TileCoord>,
@@ -423,6 +426,7 @@ impl TileManager {
             source,
             tiles: HashMap::new(),
             pending_tiles: HashSet::new(),
+            failed_tiles: HashSet::new(),
             evictable_lru: crate::lru_order::LruOrder::default(),
             visible_pinned: HashSet::new(),
             ready_times: HashMap::new(),
@@ -505,8 +509,31 @@ impl TileManager {
         self.full_width = w;
         self.full_height = h;
         self.pending_tiles.clear();
+        self.failed_tiles.clear();
         self.drop_gpu_tiles();
         true
+    }
+
+    pub fn mark_tile_failed(&mut self, key: PendingTileKey) {
+        self.pending_tiles.remove(&key);
+        self.failed_tiles.insert(key);
+    }
+
+    pub fn mark_tile_succeeded(&mut self, key: PendingTileKey) {
+        self.pending_tiles.remove(&key);
+        self.failed_tiles.remove(&key);
+    }
+
+    pub fn is_tile_failed(&self, key: PendingTileKey) -> bool {
+        self.failed_tiles.contains(&key)
+    }
+
+    pub fn clear_tile_failed(&mut self, key: PendingTileKey) {
+        self.failed_tiles.remove(&key);
+    }
+
+    pub fn clear_failed_tiles(&mut self) {
+        self.failed_tiles.clear();
     }
 
     pub fn retain_pending_tiles(&mut self, visible_coords: &HashSet<TileCoord>) {
@@ -622,6 +649,7 @@ impl TileManager {
             self.evictable_lru.remove(coord);
             self.visible_pinned.remove(&coord);
             self.pending_tiles.remove(&pending_key);
+            self.failed_tiles.remove(&pending_key);
             PIXEL_CACHE.write().remove_tile(self.image_index, coord);
             return (TileStatus::Pending(false), false);
         }
@@ -630,6 +658,7 @@ impl TileManager {
 
         // check if exists in GPU
         if self.tiles.contains_key(&coord) {
+            self.failed_tiles.remove(&pending_key);
             self.touch_gpu_lru(coord, is_visible);
             let handle = self.tiles.get(&coord).expect("gpu tile").clone();
             let ready_at = self.ready_times.get(&coord).cloned();
@@ -640,6 +669,7 @@ impl TileManager {
         let cached_pixels: Option<Arc<Vec<u8>>> = PIXEL_CACHE.read().get(self.image_index, coord);
 
         if let Some(pixels) = cached_pixels {
+            self.failed_tiles.remove(&pending_key);
             let Some(upload_dimensions) = self.rgba8_upload_dimensions(coord, pixels.len()) else {
                 PIXEL_CACHE.write().remove_tile(self.image_index, coord);
                 self.pending_tiles.remove(&pending_key);
@@ -678,6 +708,9 @@ impl TileManager {
         }
 
         // If we reach here, it's not in GPU and not in CPU cache.
+        if self.failed_tiles.contains(&pending_key) {
+            return (TileStatus::Pending(false), false);
+        }
         let needs_request = !self.pending_tiles.contains(&pending_key);
         (TileStatus::Pending(needs_request), false)
     }
@@ -1103,5 +1136,57 @@ mod tests {
         assert!(cache.remove_tile(5, TileCoord { col: 3, row: 4 }));
         assert!(!cache.contains_tile(5, TileCoord { col: 3, row: 4 }));
         assert!(!cache.remove_tile(5, TileCoord { col: 3, row: 4 }));
+    }
+
+    #[test]
+    fn failed_tile_is_not_requested_again_until_cleared() {
+        let source = Arc::new(DummyTileSource {
+            width: 1,
+            height: 1,
+        });
+        let mut manager =
+            TileManager::with_source(7003, crate::loader::decode_profile_stub(), source);
+        let coord = TileCoord { col: 0, row: 0 };
+        let pending_key = PendingTileKey::new(coord, crate::loader::TilePixelKind::Sdr);
+        manager.pending_tiles.insert(pending_key);
+        manager.mark_tile_failed(pending_key);
+
+        let ctx = egui::Context::default();
+        let (status, uploaded) = manager.get_or_create_tile(coord, &ctx, true, &HashSet::new());
+        assert!(matches!(status, TileStatus::Pending(false)));
+        assert!(!uploaded);
+        assert!(!manager.pending_tiles.contains(&pending_key));
+        assert!(manager.is_tile_failed(pending_key));
+
+        let (status_again, _) = manager.get_or_create_tile(coord, &ctx, true, &HashSet::new());
+        assert!(
+            matches!(status_again, TileStatus::Pending(false)),
+            "a persistently failed tile must not be requested again on the next frame"
+        );
+
+        manager.clear_failed_tiles();
+        let (status_after_clear, _) =
+            manager.get_or_create_tile(coord, &ctx, true, &HashSet::new());
+        assert!(matches!(status_after_clear, TileStatus::Pending(true)));
+    }
+
+    #[test]
+    fn successful_tile_clears_failed_mark() {
+        let source = Arc::new(DummyTileSource {
+            width: 1,
+            height: 1,
+        });
+        let mut manager =
+            TileManager::with_source(7004, crate::loader::decode_profile_stub(), source);
+        let pending_key = PendingTileKey::new(
+            TileCoord { col: 0, row: 0 },
+            crate::loader::TilePixelKind::Hdr,
+        );
+        manager.mark_tile_failed(pending_key);
+        assert!(manager.is_tile_failed(pending_key));
+
+        manager.mark_tile_succeeded(pending_key);
+        assert!(!manager.is_tile_failed(pending_key));
+        assert!(!manager.pending_tiles.contains(&pending_key));
     }
 }

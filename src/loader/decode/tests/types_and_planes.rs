@@ -230,6 +230,7 @@ fn tile_result_exposes_shared_pending_key_and_repaint_policy() {
         col: 3,
         row: 4,
         pixel_kind: TilePixelKind::Hdr,
+        failed: false,
     };
 
     assert_eq!(
@@ -240,6 +241,12 @@ fn tile_result_exposes_shared_pending_key_and_repaint_policy() {
         )
     );
     assert!(result.should_request_repaint());
+
+    let failed = TileResult {
+        failed: true,
+        ..result
+    };
+    assert!(!failed.should_request_repaint());
 }
 
 #[test]

@@ -94,6 +94,7 @@ fn request_tile_decodes_hdr_source_into_hdr_cache_and_reports_hdr_ready() {
             assert_eq!(tile.col, 0);
             assert_eq!(tile.row, 0);
             assert_eq!(tile.pixel_kind, TilePixelKind::Hdr);
+            assert!(!tile.failed);
         }
         _ => panic!("expected HDR tile-ready output"),
     }
@@ -157,6 +158,7 @@ fn request_tile_reports_ready_when_hdr_tile_is_already_cached() {
             assert_eq!(tile.col, 0);
             assert_eq!(tile.row, 0);
             assert_eq!(tile.pixel_kind, TilePixelKind::Hdr);
+            assert!(!tile.failed);
         }
         _ => panic!("expected HDR tile-ready output"),
     }
@@ -264,6 +266,7 @@ fn request_tile_does_not_cache_failed_sdr_tile() {
             assert_eq!(tile.col, 0);
             assert_eq!(tile.row, 0);
             assert_eq!(tile.pixel_kind, TilePixelKind::Sdr);
+            assert!(tile.failed, "failed SDR tile must be marked failed");
         }
         _ => panic!("expected SDR tile output after decode failure"),
     }
@@ -279,7 +282,7 @@ fn request_tile_does_not_cache_failed_sdr_tile() {
 }
 
 #[test]
-fn request_tile_reports_ready_when_hdr_decode_fails() {
+fn request_tile_reports_failed_when_hdr_decode_fails() {
     let loader = ImageLoader::new();
     let source: Arc<dyn crate::hdr::tiled::HdrTiledSource> = Arc::new(FailingHdrTiledSource);
 
@@ -295,14 +298,15 @@ fn request_tile_reports_ready_when_hdr_decode_fails() {
     let output = loader
         .rx
         .recv_timeout(Duration::from_secs(2))
-        .expect("HDR failed tile ready result");
+        .expect("HDR failed tile result");
     match output {
         LoaderOutput::Tile(tile) => {
             assert_eq!(tile.index, 5);
             assert_eq!(tile.col, 0);
             assert_eq!(tile.row, 0);
             assert_eq!(tile.pixel_kind, TilePixelKind::Hdr);
+            assert!(tile.failed, "failed HDR tile must be marked failed");
         }
-        _ => panic!("expected HDR tile-ready output"),
+        _ => panic!("expected HDR tile output after decode failure"),
     }
 }

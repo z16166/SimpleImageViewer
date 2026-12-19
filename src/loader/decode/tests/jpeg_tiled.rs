@@ -322,12 +322,11 @@ fn lossless_jpeg_above_tiled_threshold_stays_off_disk_tile_path() {
             std::mem::discriminant(&other)
         ),
         Err(err) => {
-            // The current TurboJPEG decode path reports this for lossless JPEG.
-            // The regression this test guards is routing: under the static cap the
-            // loader must stay on full decode and must not open disk tiles.
+            // Current TurboJPEG full decode reports this for the lossless fixture.
+            // Routing is still the regression under test: stay off disk tiles.
             assert!(
-                !err.contains("tiled crop decode is unavailable"),
-                "lossless JPEG under the static cap must not enter the disk-tile path: {err}"
+                err.contains("Unsupported color conversion request"),
+                "lossless JPEG under the static cap currently fails TurboJPEG full decode: {err}"
             );
         }
     }

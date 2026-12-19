@@ -422,15 +422,14 @@ impl ImageLoader {
                             }
                         };
                         if already_cached {
-                            let _ = tx.send(LoaderOutput::Tile(TileResult {
-                                index: request.index,
-                                decode_profile: crate::loader::decode_profile_with_epoch(
-                                    request.profile_epoch,
-                                ),
-                                col: request.col,
-                                row: request.row,
+                            let _ = tx.send(LoaderOutput::Tile(TileResult::new(
+                                request.index,
+                                request.profile_epoch,
+                                request.col,
+                                request.row,
                                 pixel_kind,
-                            }));
+                                false,
+                            )));
                             continue;
                         }
 
@@ -461,15 +460,14 @@ impl ImageLoader {
                                         let mut set = flight.lock();
                                         set.remove(&tile_key);
                                         drop(set);
-                                        let _ = tx.send(LoaderOutput::Tile(TileResult {
-                                            index: request.index,
-                                            decode_profile: crate::loader::decode_profile_with_epoch(
-                                                request.profile_epoch,
-                                            ),
-                                            col: request.col,
-                                            row: request.row,
+                                        let _ = tx.send(LoaderOutput::Tile(TileResult::new(
+                                            request.index,
+                                            request.profile_epoch,
+                                            request.col,
+                                            request.row,
                                             pixel_kind,
-                                        }));
+                                            true,
+                                        )));
                                         continue;
                                     }
                                 };
@@ -538,15 +536,14 @@ impl ImageLoader {
                                     let mut set = flight.lock();
                                     set.remove(&tile_key);
                                     drop(set);
-                                    let _ = tx.send(LoaderOutput::Tile(TileResult {
-                                        index: request.index,
-                                        decode_profile: crate::loader::decode_profile_with_epoch(
-                                            request.profile_epoch,
-                                        ),
-                                        col: request.col,
-                                        row: request.row,
+                                    let _ = tx.send(LoaderOutput::Tile(TileResult::new(
+                                        request.index,
+                                        request.profile_epoch,
+                                        request.col,
+                                        request.row,
                                         pixel_kind,
-                                    }));
+                                        true,
+                                    )));
                                     continue;
                                 }
                             }
@@ -559,15 +556,14 @@ impl ImageLoader {
                         }
 
                         // Notify main thread that tile is ready for GPU upload
-                        let _ = tx.send(LoaderOutput::Tile(TileResult {
-                            index: request.index,
-                            decode_profile: crate::loader::decode_profile_with_epoch(
-                                request.profile_epoch,
-                            ),
-                            col: request.col,
-                            row: request.row,
+                        let _ = tx.send(LoaderOutput::Tile(TileResult::new(
+                            request.index,
+                            request.profile_epoch,
+                            request.col,
+                            request.row,
                             pixel_kind,
-                        }));
+                            false,
+                        )));
                     }
                 })
             {

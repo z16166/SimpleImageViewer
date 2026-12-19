@@ -443,6 +443,7 @@ mod tests {
             col: 0,
             row: 0,
             pixel_kind: crate::loader::TilePixelKind::Hdr,
+            failed: false,
         };
         assert_eq!(
             gate_tile_result(
@@ -473,6 +474,7 @@ mod tests {
             col: 0,
             row: 0,
             pixel_kind: crate::loader::TilePixelKind::Sdr,
+            failed: false,
         };
         assert_eq!(
             gate_tile_result(

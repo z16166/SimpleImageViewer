@@ -792,6 +792,7 @@ fn invalidate_tile_manager_requests_for_view_change(
 ) -> bool {
     if let Some(tm) = tile_manager {
         tm.pending_tiles.clear();
+        tm.clear_failed_tiles();
         true
     } else {
         false

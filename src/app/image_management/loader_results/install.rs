@@ -50,6 +50,7 @@ impl ImageViewerApp {
                 log::debug!("[App] Refined: Tiled mode — forcing tile upgrade to high definition");
                 tm.decode_profile = decode_profile;
                 tm.pending_tiles.clear();
+                tm.clear_failed_tiles();
                 tm.drop_gpu_tiles();
                 self.texture_cache.remove(idx);
                 let preserve_hdr_tiled = self.hdr_tiled_source_cache.contains_key(&idx);

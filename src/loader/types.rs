@@ -661,9 +661,29 @@ pub struct TileResult {
     pub col: u32,
     pub row: u32,
     pub pixel_kind: TilePixelKind,
+    /// True when decode failed. The UI must not treat this as a ready tile.
+    pub failed: bool,
 }
 
 impl TileResult {
+    pub fn new(
+        index: usize,
+        profile_epoch: u64,
+        col: u32,
+        row: u32,
+        pixel_kind: TilePixelKind,
+        failed: bool,
+    ) -> Self {
+        Self {
+            index,
+            decode_profile: crate::loader::decode_profile_with_epoch(profile_epoch),
+            col,
+            row,
+            pixel_kind,
+            failed,
+        }
+    }
+
     pub fn pending_key(&self) -> crate::tile_cache::PendingTileKey {
         crate::tile_cache::PendingTileKey::new(
             crate::tile_cache::TileCoord {
@@ -675,6 +695,9 @@ impl TileResult {
     }
 
     pub fn should_request_repaint(&self) -> bool {
+        if self.failed {
+            return false;
+        }
         match self.pixel_kind {
             TilePixelKind::Sdr | TilePixelKind::Hdr => true,
         }

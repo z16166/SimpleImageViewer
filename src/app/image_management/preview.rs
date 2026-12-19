@@ -70,9 +70,12 @@ impl ImageViewerApp {
         tile_result: TileResult,
         _ctx: &egui::Context,
     ) {
-        // SDR pixels are already in PIXEL_CACHE; HDR pixels are already in the
-        // HdrTiledSource cache. Either way, clear the shared pending marker.
+        // Successful SDR pixels are already in PIXEL_CACHE; successful HDR pixels
+        // are already in the HdrTiledSource cache. Failed tiles are recorded so
+        // the same coord is not requested again until the view or source changes.
         let gate_ctx = self.result_gate_context();
+        let cached_after_failure =
+            tile_result.failed && self.tile_result_has_cached_pixels(&tile_result);
         if let Some(ref mut tm) = self.tile_manager {
             let source_key = crate::loader::source_key_for_path(path_or_empty(
                 &self.image_files,
@@ -91,14 +94,51 @@ impl ImageViewerApp {
                 return;
             }
             if tm.image_index == tile_result.index {
-                tm.pending_tiles.remove(&tile_result.pending_key());
+                let pending_key = tile_result.pending_key();
+                if tile_result.failed && !cached_after_failure {
+                    tm.mark_tile_failed(pending_key);
+                } else {
+                    tm.mark_tile_succeeded(pending_key);
+                }
                 if should_request_repaint_for_asset_update(
                     AssetUpdateKind::TileReady,
                     true,
-                    tile_result.should_request_repaint(),
+                    tile_result.should_request_repaint() || cached_after_failure,
                 ) {
                     _ctx.request_repaint();
                 }
+            }
+        }
+    }
+
+    fn tile_result_has_cached_pixels(&self, tile_result: &TileResult) -> bool {
+        let coord = crate::tile_cache::TileCoord {
+            col: tile_result.col,
+            row: tile_result.row,
+        };
+        match tile_result.pixel_kind {
+            crate::loader::TilePixelKind::Sdr => crate::tile_cache::PIXEL_CACHE
+                .read()
+                .contains_tile(tile_result.index, coord),
+            crate::loader::TilePixelKind::Hdr => {
+                let Some(source) = self.hdr_tiled_source_cache.get(&tile_result.index) else {
+                    return false;
+                };
+                let tile_size = crate::tile_cache::get_tile_size();
+                let Some(tile_x) = coord.col.checked_mul(tile_size) else {
+                    return false;
+                };
+                let Some(tile_y) = coord.row.checked_mul(tile_size) else {
+                    return false;
+                };
+                if tile_x >= source.width() || tile_y >= source.height() {
+                    return false;
+                }
+                let tile_w = tile_size.min(source.width() - tile_x);
+                let tile_h = tile_size.min(source.height() - tile_y);
+                source
+                    .cached_tile_rgba32f_arc(tile_x, tile_y, tile_w, tile_h)
+                    .is_some()
             }
         }
     }
@@ -274,6 +314,7 @@ impl ImageViewerApp {
                             .write()
                             .remove_image(update.index);
                         tm.pending_tiles.clear();
+                        tm.clear_failed_tiles();
                         tm.drop_gpu_tiles();
                     }
                     tm.set_preview(preview.clone(), ctx);
@@ -686,6 +727,7 @@ impl ImageViewerApp {
             {
                 crate::tile_cache::PIXEL_CACHE.write().remove_image(idx);
                 tm.pending_tiles.clear();
+                tm.clear_failed_tiles();
                 tm.drop_gpu_tiles();
             }
             tm.set_preview(preview.clone(), ctx);

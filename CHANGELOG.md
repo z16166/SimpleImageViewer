@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - **Settings window**: The default Settings window is tall enough to show About, and the tab list scrolls only when needed.
 - **Ultra HDR photos with rotation**: Gain-map HDR now follows the same orientation as the main photo.
 - **Very large JPEG photos**: Huge baseline JPEGs, including images too large to decode all at once, can be opened and zoomed in to original detail.
+- **Damaged large photos**: If part of a huge photo cannot be read, the rest of the picture stays visible and the viewer does not keep retrying the damaged area.
 
 ## [3.1.6] - 2026-10-24
 
