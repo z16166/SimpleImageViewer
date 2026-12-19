@@ -255,11 +255,6 @@ pub const SETTINGS_TAB_ITEM_HEIGHT: f32 = 34.0;
 pub const SETTINGS_TAB_ITEM_GAP: f32 = 2.0;
 /// Title bar plus window frame so the default settings height can show every tab.
 pub const SETTINGS_WINDOW_CHROME_HEIGHT: f32 = 56.0;
-/// Default height for the settings window: enough to show every sidebar tab, including About.
-pub const SETTINGS_WINDOW_DEFAULT_HEIGHT: f32 = SETTINGS_TAB_COUNT as f32
-    * SETTINGS_TAB_ITEM_HEIGHT
-    + (SETTINGS_TAB_COUNT as f32 - 1.0) * SETTINGS_TAB_ITEM_GAP
-    + SETTINGS_WINDOW_CHROME_HEIGHT;
 /// Minimum height for the settings window (`MIN_WIDTH / φ`).
 pub const SETTINGS_WINDOW_MIN_HEIGHT: f32 = SETTINGS_WINDOW_MIN_WIDTH / GOLDEN_RATIO;
 /// Minimum slideshow transition duration in milliseconds.
@@ -291,6 +286,19 @@ pub const LOADING_HINT_TEXT_SIZE: f32 = 16.0;
 /// Common spacing between items in vertical layouts (e.g. dialogs).
 pub const UI_ITEM_SPACING_X: f32 = 8.0;
 pub const UI_ITEM_SPACING_Y: f32 = 6.0;
+
+/// Vertical distance from one settings tab top to the next.
+/// egui inserts [`UI_ITEM_SPACING_Y`] between a tab button and the following gap.
+pub const SETTINGS_TAB_ROW_STRIDE: f32 =
+    SETTINGS_TAB_ITEM_HEIGHT + UI_ITEM_SPACING_Y + SETTINGS_TAB_ITEM_GAP;
+/// Height of the settings sidebar tab list, including the trailing gap after About.
+pub const SETTINGS_SIDEBAR_TABS_HEIGHT: f32 = (SETTINGS_TAB_COUNT as f32 - 1.0)
+    * SETTINGS_TAB_ROW_STRIDE
+    + SETTINGS_TAB_ITEM_HEIGHT
+    + SETTINGS_TAB_ITEM_GAP;
+/// Default height for the settings window: enough to show every sidebar tab, including About.
+pub const SETTINGS_WINDOW_DEFAULT_HEIGHT: f32 =
+    SETTINGS_SIDEBAR_TABS_HEIGHT + SETTINGS_WINDOW_CHROME_HEIGHT;
 
 /// The name used for the Local Socket (IPC) channel.
 pub const IPC_SOCKET_NAME: &str = "siv_ipc_sock_v1";
@@ -399,5 +407,35 @@ mod decode_dim_tests {
     fn checked_rgba8_len_u32_matches_area_times_four() {
         assert_eq!(checked_rgba8_len_u32(3, 2), Some(24));
         assert_eq!(checked_rgba8_len_u32(u32::MAX, u32::MAX), None);
+    }
+}
+
+#[cfg(test)]
+mod settings_layout_tests {
+    use super::{
+        SETTINGS_SIDEBAR_TABS_HEIGHT, SETTINGS_TAB_COUNT, SETTINGS_TAB_ITEM_GAP,
+        SETTINGS_TAB_ITEM_HEIGHT, SETTINGS_TAB_ROW_STRIDE, SETTINGS_WINDOW_CHROME_HEIGHT,
+        SETTINGS_WINDOW_DEFAULT_HEIGHT, UI_ITEM_SPACING_Y,
+    };
+
+    #[test]
+    fn settings_default_height_fits_sidebar_tabs_including_about() {
+        let expected_stride = SETTINGS_TAB_ITEM_HEIGHT + UI_ITEM_SPACING_Y + SETTINGS_TAB_ITEM_GAP;
+        assert_eq!(SETTINGS_TAB_ROW_STRIDE, expected_stride);
+
+        let expected_sidebar = (SETTINGS_TAB_COUNT as f32 - 1.0) * expected_stride
+            + SETTINGS_TAB_ITEM_HEIGHT
+            + SETTINGS_TAB_ITEM_GAP;
+        assert_eq!(SETTINGS_SIDEBAR_TABS_HEIGHT, expected_sidebar);
+        assert_eq!(
+            SETTINGS_WINDOW_DEFAULT_HEIGHT,
+            expected_sidebar + SETTINGS_WINDOW_CHROME_HEIGHT
+        );
+
+        // The previous default omitted egui item spacing and clipped About.
+        let height_without_item_spacing = SETTINGS_TAB_COUNT as f32 * SETTINGS_TAB_ITEM_HEIGHT
+            + (SETTINGS_TAB_COUNT as f32 - 1.0) * SETTINGS_TAB_ITEM_GAP
+            + SETTINGS_WINDOW_CHROME_HEIGHT;
+        assert!(SETTINGS_WINDOW_DEFAULT_HEIGHT > height_without_item_spacing);
     }
 }
