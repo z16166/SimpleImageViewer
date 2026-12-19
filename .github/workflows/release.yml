@@ -190,7 +190,7 @@ jobs:
           path: |
             vcpkg_installed
             .ci-cache/dnf
-          key: vcpkg-${{ matrix.target }}-${{ matrix.vcpkg_cache_suffix }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'scripts/ci/alma8-linux-build.sh', 'triplets/arm64-linux-v8a.cmake', 'triplets/x64-linux.cmake', 'vcpkg-overlays/libyuv/portfile.cmake', 'vcpkg-overlays/libyuv/linux-arm64-libyuv-as.cmake', 'vcpkg-overlays/libyuv/cmake.diff', 'vcpkg-overlays/libyuv/arm64-disable-dotprod-i8mm.patch', 'vcpkg-overlays/x265/portfile.cmake') }}
+          key: vcpkg-${{ matrix.target }}-${{ matrix.vcpkg_cache_suffix }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'scripts/ci/alma8-linux-build.sh', 'triplets/arm64-linux-v8a.cmake', 'triplets/x64-linux.cmake', 'vcpkg-overlays/libyuv/portfile.cmake', 'vcpkg-overlays/libyuv/linux-arm64-libyuv-as.cmake', 'vcpkg-overlays/libyuv/cmake.diff', 'vcpkg-overlays/libyuv/arm64-disable-dotprod-i8mm.patch', 'vcpkg-overlays/x265/portfile.cmake', 'vcpkg-overlays/dav1d/portfile.cmake', 'vcpkg-overlays/dav1d/vcpkg.json') }}
           restore-keys: |
             vcpkg-${{ matrix.target }}-${{ matrix.vcpkg_cache_suffix }}-
 
@@ -269,7 +269,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: vcpkg_installed
-          key: vcpkg-${{ matrix.target }}-${{ matrix.vcpkg_cache_suffix }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-overlays/libyuv/portfile.cmake', 'vcpkg-overlays/libyuv/linux-arm64-libyuv-as.cmake', 'vcpkg-overlays/libyuv/cmake.diff', 'vcpkg-overlays/libyuv/arm64-disable-dotprod-i8mm.patch', 'vcpkg-overlays/x265/portfile.cmake') }}
+          key: vcpkg-${{ matrix.target }}-${{ matrix.vcpkg_cache_suffix }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-overlays/libyuv/portfile.cmake', 'vcpkg-overlays/libyuv/linux-arm64-libyuv-as.cmake', 'vcpkg-overlays/libyuv/cmake.diff', 'vcpkg-overlays/libyuv/arm64-disable-dotprod-i8mm.patch', 'vcpkg-overlays/x265/portfile.cmake', 'vcpkg-overlays/dav1d/portfile.cmake', 'vcpkg-overlays/dav1d/vcpkg.json') }}
           restore-keys: |
             vcpkg-${{ matrix.target }}-${{ matrix.vcpkg_cache_suffix }}-
 
@@ -610,7 +610,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: vcpkg_installed
-          key: vcpkg-win7-legacy-x64-baseline-40a678a-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          key: vcpkg-win7-legacy-x64-baseline-40a678a-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-overlays/dav1d/portfile.cmake', 'vcpkg-overlays/dav1d/vcpkg.json') }}
 
       - name: Setup Monkey's Audio SDK (Windows)
         shell: pwsh
