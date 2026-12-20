@@ -1,7 +1,7 @@
 {
   "name": "simple-image-viewer",
   "version-string": "3.0.0",
-  "builtin-baseline": "40a678a192636131f04b3af79ba118d869effade",
+  "builtin-baseline": "9818f30a97c7d9a6e00fc86708cd065773d16ec8",
   "dependencies": [
     {
       "name": "tiff",

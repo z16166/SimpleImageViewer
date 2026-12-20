@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Improved
+- **Updated libraries**: Image decoding libraries are upgraded.
+
 ### Fixed
 - **Windows packages**: Windows builds include an updated AV1 decoder.
 
