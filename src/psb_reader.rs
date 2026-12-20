@@ -291,12 +291,7 @@ pub fn read_composite_from_index(
             let raw = planar
                 .get(start..end)
                 .ok_or_else(|| "PSD/PSB ZIP channel slice out of bounds".to_string())?;
-            let mut ch_u8 = Vec::with_capacity(samples_per_channel);
-            // SAFETY: downconvert_samples_to_u8 writes all samples_per_channel bytes (fills
-            // tail with 0 when src is short), so the slot is fully initialized.
-            unsafe {
-                ch_u8.set_len(samples_per_channel);
-            }
+            let mut ch_u8 = vec![0u8; samples_per_channel];
             downconvert_samples_to_u8(&mut ch_u8, raw, bps);
             planar_channels[ch_idx as usize] = Some(ch_u8);
         }
@@ -309,12 +304,7 @@ pub fn read_composite_from_index(
             let is_used = channel_is_used(color_mode, ch_idx, channels);
 
             if is_used {
-                let mut ch_u8 = Vec::with_capacity(samples_per_channel);
-                // SAFETY: downconvert_samples_to_u8 writes all bytes for each row slice;
-                // all rows together cover the full buffer. On error the Vec is dropped.
-                unsafe {
-                    ch_u8.set_len(samples_per_channel);
-                }
+                let mut ch_u8 = vec![0u8; samples_per_channel];
                 match compression {
                     PSD_COMPRESSION_RAW => {
                         ensure_readable_within(
@@ -323,12 +313,7 @@ pub fn read_composite_from_index(
                             file_size,
                             "raw channel data",
                         )?;
-                        let mut raw = Vec::with_capacity(raw_channel_bytes);
-                        // SAFETY: read_exact writes exactly raw_channel_bytes on success;
-                        // on error the Vec is dropped without reading uninit bytes.
-                        unsafe {
-                            raw.set_len(raw_channel_bytes);
-                        }
+                        let mut raw = vec![0u8; raw_channel_bytes];
                         r.read_exact(&mut raw)
                             .map_err(|e| format!("Read raw channel {ch_idx}: {e}"))?;
                         check_decode_cancel(cancel)?;
@@ -896,6 +881,23 @@ mod tests {
             _ => panic!("craft helper only supports raw/zip/zip+prediction"),
         }
         bytes
+    }
+
+    #[test]
+    fn read_composite_raw_rgb8() {
+        let width = 4u32;
+        let height = 2u32;
+        let mut planar = vec![0u8; (width as usize) * (height as usize) * 3];
+        for (i, b) in planar.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_mul(3).wrapping_add(7);
+        }
+        let bytes = craft_rgb8_psd(PSD_COMPRESSION_RAW, &planar, width, height);
+        let composite = super::read_composite_from_bytes(&bytes).expect("decode");
+        assert_eq!((composite.width, composite.height), (width, height));
+        assert_eq!(composite.pixels[0], planar[0]);
+        assert_eq!(composite.pixels[1], planar[(width * height) as usize]);
+        assert_eq!(composite.pixels[2], planar[(width * height * 2) as usize]);
+        assert_eq!(composite.pixels[3], 255);
     }
 
     #[test]
