@@ -442,7 +442,7 @@ impl ImageViewerApp {
             .filter(|tm| tm.image_index == idx)
             .and_then(|tm| {
                 tm.preview_texture.as_ref().map(|h| {
-                    let s = h.size();
+                    let s = h.resolution();
                     s[0].max(s[1]) as u32
                 })
             });

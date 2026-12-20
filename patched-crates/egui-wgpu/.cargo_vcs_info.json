@@ -1,6 +1,6 @@
 {
   "git": {
-    "sha1": "7c0b40402271e8d40cda69f87cf3c2617c2e4382"
+    "sha1": "4c9460b644b27168d16fdadf646f4390aab2250f"
   },
   "path_in_vcs": "crates/egui-wgpu"
 }

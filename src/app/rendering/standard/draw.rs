@@ -81,7 +81,7 @@ impl ImageViewerApp {
         }
         self.prev_texture
             .as_ref()
-            .map(|prev| self.compute_display_rect(prev.size_vec2(), screen_rect))
+            .map(|prev| self.compute_display_rect(prev.resolution_vec2(), screen_rect))
     }
 
     /// HDR float-plane draw params for the outgoing frame during cross-format transitions.
@@ -123,7 +123,7 @@ impl ImageViewerApp {
                     if let Some(ref cpu_frames) = anim.cpu_frames
                         && let Some(pixels) = cpu_frames.get(anim.current_frame)
                     {
-                        let size = anim.textures[anim.current_frame].size();
+                        let size = anim.textures[anim.current_frame].resolution();
                         self.pixel_data_source =
                             Some(crate::pixel_inspector::PixelDataSource::Static {
                                 width: size[0] as u32,
@@ -156,7 +156,7 @@ impl ImageViewerApp {
         } else if let Some((w, h)) = self.current_image_res {
             Vec2::new(w as f32, h as f32)
         } else if let Some(texture) = texture.as_ref() {
-            texture.size_vec2()
+            texture.resolution_vec2()
         } else {
             Vec2::splat(1.0)
         };

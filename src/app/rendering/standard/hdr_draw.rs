@@ -183,7 +183,7 @@ impl ImageViewerApp {
             let p_dest = override_dest
                 .or(self.prev_transition_rect)
                 .unwrap_or_else(|| {
-                    let p_size = prev.size_vec2();
+                    let p_size = prev.resolution_vec2();
                     self.compute_display_rect(p_size, screen_rect)
                 });
             let p_final_dest = Rect::from_center_size(

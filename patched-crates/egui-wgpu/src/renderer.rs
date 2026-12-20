@@ -346,6 +346,7 @@ pub trait CallbackTrait: Send + Sync {
 }
 
 /// Information about the screen used for rendering.
+#[derive(Clone, Copy)]
 pub struct ScreenDescriptor {
     /// Size of the window in physical pixels.
     pub size_in_pixels: [u32; 2],
@@ -464,6 +465,10 @@ impl Default for RendererOptions {
 /// Renderer for a egui based GUI.
 pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
+
+    /// Draws [`Primitive::Clear`]: overwrites the pixels inside the scissor rect with transparent
+    /// black, without blending.
+    clear_pipeline: wgpu::RenderPipeline,
 
     /// The format the current `pipeline` is compiled against. We need this so
     /// [`Renderer::recreate_pipeline_for_target_format`] can short-circuit on
@@ -621,6 +626,8 @@ impl Renderer {
             &texture_bind_group_layout,
         );
 
+        let clear_pipeline = create_clear_pipeline(device, output_color_format, &options);
+
         const VERTEX_BUFFER_START_CAPACITY: wgpu::BufferAddress =
             (core::mem::size_of::<Vertex>() * 1024) as _;
         const INDEX_BUFFER_START_CAPACITY: wgpu::BufferAddress =
@@ -628,6 +635,7 @@ impl Renderer {
 
         Self {
             pipeline,
+            clear_pipeline,
             output_color_format,
             rgb10a2_pq_framebuffer: false,
             gamma22_display_scale: 1.0,
@@ -681,6 +689,7 @@ impl Renderer {
         if self.output_color_format == output_color_format && self.rgb10a2_pq_framebuffer == pq {
             return;
         }
+        let format_changed = self.output_color_format != output_color_format;
         self.pipeline = create_egui_pipeline(
             device,
             output_color_format,
@@ -689,6 +698,10 @@ impl Renderer {
             &self.uniform_bind_group_layout,
             &self.texture_bind_group_layout,
         );
+        if format_changed {
+            // `clear_pipeline` is compiled against the surface format too.
+            self.clear_pipeline = create_clear_pipeline(device, output_color_format, &self.options);
+        }
         self.output_color_format = output_color_format;
         self.rgb10a2_pq_framebuffer = pq;
     }
@@ -845,6 +858,19 @@ impl Renderer {
                         cbfn.0.paint(info, render_pass, &self.callback_resources);
                     }
                 }
+                Primitive::Clear(rect) => {
+                    let rect = ScissorRect::new(
+                        &clip_rect.intersect(*rect),
+                        pixels_per_point,
+                        size_in_pixels,
+                    );
+                    if rect.width > 0 && rect.height > 0 {
+                        render_pass.set_scissor_rect(rect.x, rect.y, rect.width, rect.height);
+                        render_pass.set_pipeline(&self.clear_pipeline);
+                        render_pass.draw(0..3, 0..1);
+                        needs_reset = true;
+                    }
+                }
             }
         }
 
@@ -870,17 +896,9 @@ impl Renderer {
             depth_or_array_layers: 1,
         };
 
-        let data_color32 = match &image_delta.image {
-            epaint::ImageData::Color(image) => {
-                assert_eq!(
-                    width as usize * height as usize,
-                    image.pixels.len(),
-                    "Mismatch between texture size and texel count"
-                );
-                Cow::Borrowed(&image.pixels)
-            }
+        let data_bytes: &[u8] = match &image_delta.image {
+            epaint::ImageData::Color(image) => bytemuck::cast_slice(image.pixels()),
         };
-        let data_bytes: &[u8] = bytemuck::cast_slice(data_color32.as_slice());
 
         let queue_write_data_to_texture = |texture, origin| {
             profiling::scope!("write_texture");
@@ -1230,6 +1248,7 @@ impl Renderer {
                         }
                         acc
                     }
+                    Primitive::Clear(_) => acc,
                 }
             })
         };
@@ -1527,6 +1546,62 @@ fn create_egui_pipeline(
                         operation: wgpu::BlendOperation::Add,
                     },
                 }),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Draws [`epaint::Primitive::Clear`]. Factored out so a runtime surface-format
+/// hot-swap can rebuild this pipeline together with the main egui pipeline.
+fn create_clear_pipeline(
+    device: &wgpu::Device,
+    output_color_format: wgpu::TextureFormat,
+    options: &RendererOptions,
+) -> wgpu::RenderPipeline {
+    profiling::scope!("create_clear_pipeline");
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("egui_clear"),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("clear.wgsl"))),
+    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("egui_clear_pipeline_layout"),
+        bind_group_layouts: &[],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("egui_clear_pipeline"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            entry_point: Some("vs_main"),
+            module: &module,
+            buffers: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: options
+            .depth_stencil_format
+            .map(|format| wgpu::DepthStencilState {
+                format,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+        multisample: wgpu::MultisampleState {
+            alpha_to_coverage_enabled: false,
+            count: options.msaa_samples.max(1),
+            mask: !0,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: output_color_format,
+                blend: None, // Overwrite the target instead of blending with it.
                 write_mask: wgpu::ColorWrites::ALL,
             })],
             compilation_options: wgpu::PipelineCompilationOptions::default(),

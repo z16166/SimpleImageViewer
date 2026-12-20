@@ -103,7 +103,7 @@ impl ImageViewerApp {
                 .map(|(w, h)| Vec2::new(w as f32, h as f32))
         })
         .or_else(|| hdr.map(|image| Vec2::new(image.width as f32, image.height as f32)))
-        .or_else(|| texture.map(|texture| texture.size_vec2()));
+        .or_else(|| texture.map(|texture| texture.resolution_vec2()));
 
         source_size.map(|size| self.compute_plane_layout(size, screen_rect).dest)
     }
@@ -590,7 +590,7 @@ impl ImageViewerApp {
             } else if !self.texture_cache.needs_tile_manager(self.current_index)
                 && let Some(texture) = self.texture_cache.get(self.current_index)
             {
-                let size = texture.size();
+                let size = texture.resolution();
                 self.set_current_image_resolution(Some((size[0] as u32, size[1] as u32)));
             }
         } else {
@@ -647,7 +647,7 @@ impl ImageViewerApp {
 
                 if self.texture_cache.contains(self.current_index) {
                     let tm_max = tm.preview_texture.as_ref().map(|h| {
-                        let s = h.size();
+                        let s = h.resolution();
                         s[0].max(s[1]) as u32
                     });
                     let cached_max = self
@@ -964,7 +964,7 @@ impl ImageViewerApp {
             } else if !self.texture_cache.needs_tile_manager(idx)
                 && let Some(texture) = self.texture_cache.get(idx)
             {
-                let size = texture.size();
+                let size = texture.resolution();
                 self.set_current_image_resolution(Some((size[0] as u32, size[1] as u32)));
             }
         } else {
@@ -1000,7 +1000,7 @@ impl ImageViewerApp {
             && let Some(ref cpu_frames) = anim.cpu_frames
             && let Some(pixels) = cpu_frames.get(anim.current_frame)
         {
-            let size = anim.textures[anim.current_frame].size();
+            let size = anim.textures[anim.current_frame].resolution();
             self.pixel_data_source = Some(crate::pixel_inspector::PixelDataSource::Static {
                 width: size[0] as u32,
                 height: size[1] as u32,
@@ -1013,7 +1013,7 @@ impl ImageViewerApp {
             && let Some(pixels) = cpu_frames.first()
             && let Some(texture) = cached_anim.textures.first()
         {
-            let size = texture.size();
+            let size = texture.resolution();
             self.pixel_data_source = Some(crate::pixel_inspector::PixelDataSource::Static {
                 width: size[0] as u32,
                 height: size[1] as u32,

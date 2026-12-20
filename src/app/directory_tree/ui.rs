@@ -819,7 +819,7 @@ fn paint_image_list_thumbnail(
     let inner = thumb_rect.shrink(2.0);
     let mut drew_texture = false;
     if let Some(texture) = texture {
-        let tex_size = texture.size();
+        let tex_size = texture.resolution();
         let texture_w = tex_size[0] as f32;
         let texture_h = tex_size[1] as f32;
         let aspect_ok = logical_size.is_none_or(|(logical_w, logical_h)| {

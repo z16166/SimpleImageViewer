@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.95"
 name = "egui-wgpu"
-version = "0.37.0"
+version = "0.38.1"
 authors = [
     "Nils Hasenbanck <nils@hasenbanck.de>",
     "embotech <opensource@embotech.com>",
@@ -58,10 +58,15 @@ capture = ["dep:egui"]
 default = [
     "fragile-send-sync-non-atomic-wasm",
     "macos-window-resize-jitter-fix",
+    "wgpu/default",
+    "wgpu/webgl",
 ]
 fragile-send-sync-non-atomic-wasm = ["wgpu/fragile-send-sync-non-atomic-wasm"]
 macos-window-resize-jitter-fix = ["wgpu/metal"]
 wayland = ["winit?/wayland"]
+windows-present-above-child-windows = [
+    "wgpu/dx12",
+]
 winit = [
     "dep:winit",
     "winit/rwh_06",
@@ -89,17 +94,17 @@ version = "1.25"
 version = "0.2.12"
 
 [dependencies.egui]
-version = "0.37.0"
+version = "0.38.1"
 optional = true
 default-features = false
 
 [dependencies.epaint]
-version = "0.37.0"
+version = "0.38.1"
 features = ["bytemuck"]
 default-features = false
 
 [dependencies.log]
-version = "0.4.34"
+version = "0.4.35"
 features = ["std"]
 
 [dependencies.profiling]
@@ -120,6 +125,7 @@ version = "30.0"
 features = [
     "std",
     "wgsl",
+    "web",
     # Enable DX12 HAL access so the patched Windows-only code in `winit.rs`
     # can reach into the DXGI swap chain via `wgpu::Surface::as_hal` to
     # update the swap-chain color space after a format hot-swap. The `dx12`
@@ -139,21 +145,22 @@ path = "../wgpu-hal"
 default-features = false
 features = ["vulkan"]
 
-# Windows-only: we need raw DXGI access (IDXGISwapChain3::SetColorSpace1) to
-# keep the swap-chain color space in sync with its format whenever the app
-# hot-swaps between an SDR `Bgra8Unorm` and an HDR scRGB `Rgba16Float`
-# surface. `ResizeBuffers` inside wgpu-hal does not update the color space,
-# so we do it here by reaching into the DX12 hal surface.
+# Windows: DXGI color-space sync needs raw swap-chain access, and 0.38's
+# optional DirectComposition present path needs the same `windows` crate.
+# Keep the dependency required on Windows so HDR helpers compile even when
+# `windows-present-above-child-windows` is off.
 [target.'cfg(windows)'.dependencies.windows]
 # Must match the `windows` major version that `wgpu-hal` uses internally, so
 # that the `IDXGISwapChain3` COM pointer returned by `hal_surface.swap_chain()`
 # speaks the same type system as the `DXGI_COLOR_SPACE_TYPE` we pass to it.
 # `wgpu-hal 30.0.1` depends on `windows = "0.62"`.
-version = "0.62"
+version = "0.62.2"
 features = [
     "Win32_Foundation",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_DirectComposition",
+    "Win32_System_LibraryLoader",
 ]
 
 [dependencies.winit]
@@ -283,11 +290,21 @@ level = "warn"
 priority = -1
 
 [lints.rust]
+ambiguous_negative_literals = "warn"
+deprecated_in_future = "warn"
+impl_trait_redundant_captures = "warn"
+macro_use_extern_crate = "warn"
+meta_variable_misuse = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
 trivial_casts = "allow"
 trivial_numeric_casts = "warn"
+unit_bindings = "warn"
+unnameable_types = "warn"
 unsafe_code = "deny"
 unused_import_braces = "warn"
 unused_lifetimes = "warn"
+unused_macro_rules = "warn"
 unused_qualifications = "allow"
 
 [lints.rust.future_incompatible]

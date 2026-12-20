@@ -295,7 +295,7 @@ impl DirectoryTreeStripCache {
 
     pub(crate) fn preview_dimensions(&self, path: &Path) -> Option<(u32, u32)> {
         let handle = self.textures.get(path)?;
-        let size = handle.size();
+        let size = handle.resolution();
         Some((size[0] as u32, size[1] as u32))
     }
 
@@ -347,7 +347,7 @@ impl DirectoryTreeStripCache {
         path: &Path,
     ) {
         #[cfg(feature = "preload-debug")]
-        let tex_size = texture.size();
+        let tex_size = texture.resolution();
         #[cfg(feature = "preload-debug")]
         let tex_w = tex_size[0];
         #[cfg(feature = "preload-debug")]
@@ -398,7 +398,7 @@ impl DirectoryTreeStripCache {
             let tex_size = self
                 .textures
                 .get(path)
-                .map(|texture| texture.size())
+                .map(|texture| texture.resolution())
                 .unwrap_or([0, 0]);
             crate::preload_debug!(
                 "[PreloadDebug][StripCache] update-existing path={} tag={buffer_tag:?} \
@@ -452,7 +452,7 @@ impl DirectoryTreeStripCache {
         logical: Option<(u32, u32)>,
         path: &Path,
     ) -> bool {
-        let size = texture.size();
+        let size = texture.resolution();
         let preview_w = size[0] as u32;
         let preview_h = size[1] as u32;
         let cached_tag = self.preview_buffer_tag.get(path).copied();
@@ -529,7 +529,7 @@ impl DirectoryTreeStripCache {
         if self
             .textures
             .get(path)
-            .is_some_and(|handle| handle.size() == thumb_size)
+            .is_some_and(|handle| handle.resolution() == thumb_size)
         {
             if let Some(handle) = self.textures.get_mut(path) {
                 handle.set(color_image, TextureOptions::LINEAR);

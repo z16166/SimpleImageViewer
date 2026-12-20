@@ -177,7 +177,7 @@ impl ImageViewerApp {
         // This tells us at what display scale the preview's native pixels would be 1:1.
         // Above this scale, tiles provide higher quality than the preview.
         let preview_scale = if let Some(ref p) = self.tile_manager().preview_texture {
-            p.size()[0] as f32 / rotated_img_size.x.max(1.0)
+            p.resolution()[0] as f32 / rotated_img_size.x.max(1.0)
         } else {
             FALLBACK_PREVIEW_SCALE // Fallback
         };
