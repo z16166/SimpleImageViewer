@@ -507,8 +507,8 @@ mod tests {
     use super::{
         HDR_RGBA_F32_BYTES_PER_PIXEL, MAX_DOCUMENT_PIXELS, MAX_ZIP_PLANAR_INFLATE_BYTES,
         PACKBITS_MAX_NOOPS_PER_ROW, PACKBITS_TOO_MANY_NOOPS, PSD_COMPRESSION_RAW,
-        PSD_COMPRESSION_ZIP, PSD_COMPRESSION_ZIP_PREDICTION, PSD_MAX_DIMENSION,
-        RGBA_BYTES_PER_PIXEL, channel_is_used, checked_pixel_count, cmyk_to_rgb,
+        PSD_COMPRESSION_RLE, PSD_COMPRESSION_ZIP, PSD_COMPRESSION_ZIP_PREDICTION,
+        PSD_MAX_DIMENSION, RGBA_BYTES_PER_PIXEL, channel_is_used, checked_pixel_count, cmyk_to_rgb,
         downconvert_samples_to_u8, ensure_supported_color_mode, estimate_memory_from_bytes,
         for_each_image_resource, max_rle_compressed_row_bytes,
         read_composite_from_bytes_with_cancel, seek_rle_channel_skip, unpack_bits_into,
@@ -843,8 +843,47 @@ mod tests {
         assert!(super::try_extract_photoshop_thumbnail(&[]).is_none());
     }
 
+    const RGB8_COMPOSITE_CHANNELS: usize = 3;
+    const PACKBITS_MAX_LITERAL: usize = 128;
+
+    fn sample_rgb8_planar(width: u32, height: u32) -> Vec<u8> {
+        let mut planar = vec![0u8; (width as usize) * (height as usize) * RGB8_COMPOSITE_CHANNELS];
+        for (i, b) in planar.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_mul(3).wrapping_add(7);
+        }
+        planar
+    }
+
+    fn rgb8_planar_to_rgba(planar: &[u8], pixel_count: usize) -> Vec<u8> {
+        assert_eq!(planar.len(), pixel_count * RGB8_COMPOSITE_CHANNELS);
+        let mut rgba = vec![0u8; pixel_count * RGBA_BYTES_PER_PIXEL];
+        for i in 0..pixel_count {
+            let dst = i * RGBA_BYTES_PER_PIXEL;
+            rgba[dst] = planar[i];
+            rgba[dst + 1] = planar[pixel_count + i];
+            rgba[dst + 2] = planar[pixel_count * 2 + i];
+            rgba[dst + 3] = 255;
+        }
+        rgba
+    }
+
+    fn packbits_encode_row(row: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < row.len() {
+            let take = (row.len() - i).min(PACKBITS_MAX_LITERAL);
+            out.push((take - 1) as u8);
+            out.extend_from_slice(&row[i..i + take]);
+            i += take;
+        }
+        out
+    }
+
     fn craft_rgb8_psd(compression: u16, planar: &[u8], width: u32, height: u32) -> Vec<u8> {
-        assert_eq!(planar.len(), (width as usize) * (height as usize) * 3);
+        assert_eq!(
+            planar.len(),
+            (width as usize) * (height as usize) * RGB8_COMPOSITE_CHANNELS
+        );
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"8BPS");
         bytes.extend_from_slice(&1u16.to_be_bytes());
@@ -860,12 +899,29 @@ mod tests {
         bytes.extend_from_slice(&compression.to_be_bytes());
         match compression {
             PSD_COMPRESSION_RAW => bytes.extend_from_slice(planar),
+            PSD_COMPRESSION_RLE => {
+                let w = width as usize;
+                let h = height as usize;
+                let mut packed_rows = Vec::new();
+                for ch in 0..RGB8_COMPOSITE_CHANNELS {
+                    for y in 0..h {
+                        let start = ch * w * h + y * w;
+                        packed_rows.push(packbits_encode_row(&planar[start..start + w]));
+                    }
+                }
+                for packed in &packed_rows {
+                    bytes.extend_from_slice(&(packed.len() as u16).to_be_bytes());
+                }
+                for packed in packed_rows {
+                    bytes.extend_from_slice(&packed);
+                }
+            }
             PSD_COMPRESSION_ZIP | PSD_COMPRESSION_ZIP_PREDICTION => {
                 let mut payload = planar.to_vec();
                 if compression == PSD_COMPRESSION_ZIP_PREDICTION {
                     let w = width as usize;
                     let h = height as usize;
-                    for ch in 0..3 {
+                    for ch in 0..RGB8_COMPOSITE_CHANNELS {
                         let base = ch * w * h;
                         for y in 0..h {
                             let row = base + y * w;
@@ -878,44 +934,51 @@ mod tests {
                 }
                 bytes.extend_from_slice(&miniz_oxide::deflate::compress_to_vec_zlib(&payload, 6));
             }
-            _ => panic!("craft helper only supports raw/zip/zip+prediction"),
+            _ => panic!("craft helper only supports raw/rle/zip/zip+prediction"),
         }
         bytes
+    }
+
+    fn assert_rgb8_composite_matches_planar(
+        composite: &super::PsbComposite,
+        planar: &[u8],
+        width: u32,
+        height: u32,
+    ) {
+        let pixel_count = (width as usize) * (height as usize);
+        assert_eq!((composite.width, composite.height), (width, height));
+        assert_eq!(composite.pixels, rgb8_planar_to_rgba(planar, pixel_count));
     }
 
     #[test]
     fn read_composite_raw_rgb8() {
         let width = 4u32;
         let height = 2u32;
-        let mut planar = vec![0u8; (width as usize) * (height as usize) * 3];
-        for (i, b) in planar.iter_mut().enumerate() {
-            *b = (i as u8).wrapping_mul(3).wrapping_add(7);
-        }
+        let planar = sample_rgb8_planar(width, height);
         let bytes = craft_rgb8_psd(PSD_COMPRESSION_RAW, &planar, width, height);
         let composite = super::read_composite_from_bytes(&bytes).expect("decode");
-        assert_eq!((composite.width, composite.height), (width, height));
-        assert_eq!(composite.pixels[0], planar[0]);
-        assert_eq!(composite.pixels[1], planar[(width * height) as usize]);
-        assert_eq!(composite.pixels[2], planar[(width * height * 2) as usize]);
-        assert_eq!(composite.pixels[3], 255);
+        assert_rgb8_composite_matches_planar(&composite, &planar, width, height);
+    }
+
+    #[test]
+    fn read_composite_rle_rgb8() {
+        let width = 4u32;
+        let height = 2u32;
+        let planar = sample_rgb8_planar(width, height);
+        let bytes = craft_rgb8_psd(PSD_COMPRESSION_RLE, &planar, width, height);
+        let composite = super::read_composite_from_bytes(&bytes).expect("decode");
+        assert_rgb8_composite_matches_planar(&composite, &planar, width, height);
     }
 
     #[test]
     fn read_composite_zip_and_zip_prediction_rgb8() {
         let width = 4u32;
         let height = 2u32;
-        let mut planar = vec![0u8; (width as usize) * (height as usize) * 3];
-        for (i, b) in planar.iter_mut().enumerate() {
-            *b = (i as u8).wrapping_mul(3).wrapping_add(7);
-        }
-        for compression in [2u16, 3u16] {
+        let planar = sample_rgb8_planar(width, height);
+        for compression in [PSD_COMPRESSION_ZIP, PSD_COMPRESSION_ZIP_PREDICTION] {
             let bytes = craft_rgb8_psd(compression, &planar, width, height);
             let composite = super::read_composite_from_bytes(&bytes).expect("decode");
-            assert_eq!((composite.width, composite.height), (width, height));
-            assert_eq!(composite.pixels[0], planar[0]);
-            assert_eq!(composite.pixels[1], planar[(width * height) as usize]);
-            assert_eq!(composite.pixels[2], planar[(width * height * 2) as usize]);
-            assert_eq!(composite.pixels[3], 255);
+            assert_rgb8_composite_matches_planar(&composite, &planar, width, height);
         }
     }
 

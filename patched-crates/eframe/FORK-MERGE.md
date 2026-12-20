@@ -35,10 +35,10 @@ Win7 work is gated by the app feature `legacy_win7` and wgpu-hal feature
 | `Cargo.toml` | Windows `windows` crate stays required, with DXGI + DirectComposition | HDR color-space sync needs DXGI even when `windows-present-above-child-windows` is off. |
 | `src/lib.rs` | Runtime format / PQ / scRGB / Vulkan HDR mailboxes | App HDR swap-chain hot-swap still talks to `RequestedSurfaceFormat`, `ActiveSurfaceFormat`, `RequestedRgb10a2PqEncode`, `Gamma22DisplayScale`, `VulkanWsiHdrGatesMailbox`, `RequestedVulkanHdrMetadata`. |
 | `src/renderer.rs` | `queue_write_with_fallback` | Upstream still panics when `write_buffer_with` returns `None` on shared multi-viewport renderers (Detached nav, Linux/X11, software backends). |
-| `src/renderer.rs` | `UniformBuffer` padded to 32 bytes | ANGLE GLES rejects 24-byte egui UBO (`BUFFER_BINDINGS_NOT_16_BYTE_ALIGNED`). Safe on all targets; keep `_pad0` / `_ubo_align_pad` in sync with WGSL. |
+| `src/renderer.rs` | `UniformBuffer` padded to 32 bytes | ANGLE GLES rejects 24-byte egui UBO (`BUFFER_BINDINGS_NOT_16_BYTE_ALIGNED`). Safe on all targets; keep `_ubo_align_pad` in sync with WGSL. Layout also carries `gamma22_display_scale` and `scrgb_output_scale`. |
 | `src/renderer.rs` | HDR framebuffer shader selection and clear-color conversion | PQ / gamma22 / scRGB UI still depends on the patched entry points. |
 | `src/renderer.rs` | Rebuild `clear_pipeline` in `recreate_pipeline_for_target_format` | egui 0.38 `Primitive::Clear` compiles against the surface format. A runtime HDR/SDR format switch must recreate this pipeline with the main egui pipeline. |
-| `src/egui.wgsl` | `_pad0`, `_ubo_align_pad` in `Locals` | Must match 32-byte Rust struct above. |
+| `src/egui.wgsl` | `_ubo_align_pad` in `Locals` | Must match 32-byte Rust struct above, including `gamma22_display_scale` and `scrgb_output_scale`. |
 | `src/egui.wgsl` | PQ / gamma22 / scRGB fragment entry points | Keep in sync with `renderer.rs` HDR shader selection. |
 | `src/winit.rs` | DXGI color-space sync, Linux Vulkan HDR color space / metadata, present-after runtime format / PQ switch | HDR monitor drag and Rgb10a2 encoding switch still depend on these helpers. |
 | `src/vulkan_hdr.rs` | Linux Vulkan HDR helpers | Fork-only file. Copy it forward on every egui-wgpu bump. |
