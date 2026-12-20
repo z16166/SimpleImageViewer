@@ -152,7 +152,23 @@ diff --git a/source/row_neon64.cc b/source/row_neon64.cc
  void ARGBGrayRow_NEON_DotProd(const uint8_t* src_argb,
                                uint8_t* dst_argb,
                                int width) {
-@@ -4246,6 +4255,7 @@
+@@ -4164,6 +4173,7 @@
+       : "cc", "memory", "v0", "v1", "v2", "v3", "v24", "v25");
+ }
++#endif  // !defined(LIBYUV_DISABLE_NEON_DOTPROD)
+ 
+ // Convert 8 ARGB pixels (32 bytes) to 8 Sepia ARGB pixels.
+ //    b = (r * 35 + g * 68 + b * 17) >> 7
+ //    g = (r * 45 + g * 88 + b * 22) >> 7
+@@ -4206,6 +4216,7 @@
+         "v21", "v22", "v24", "v25", "v26", "v28", "v29", "v30");
+ }
+ 
++#if !defined(LIBYUV_DISABLE_NEON_DOTPROD)
+ static const uvec8 kARGBSepiaRowCoeffs = {17, 68, 35, 0,  22, 88,
+                                           45, 0,  24, 98, 50, 0};
+ static const uvec8 kARGBSepiaRowAlphaIndices = {3, 7, 11, 15, 19, 23, 27, 31};
+@@ -4246,6 +4257,7 @@
        : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v20",
          "v21", "v22", "v23");
  }
