@@ -15,7 +15,12 @@
         "libdeflate"
       ]
     },
-    "libjpeg-turbo",
+    {
+      "name": "libjpeg-turbo",
+      "features": [
+        "turbojpeg"
+      ]
+    },
     {
       "name": "libraw",
       "features": [
