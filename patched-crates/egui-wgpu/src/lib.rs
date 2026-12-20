@@ -317,6 +317,7 @@ fn describe_adapters(adapters: &[wgpu::Adapter]) -> String {
 }
 
 /// Specifies which action should be taken as consequence of a surface error.
+#[derive(Clone, Copy)]
 pub enum SurfaceErrorAction {
     /// Do nothing and skip the current frame.
     SkipFrame,
@@ -338,7 +339,7 @@ pub enum SurfaceErrorAction {
 /// Shared mailbox used by the application to request that the egui-wgpu
 /// `Painter` change its surface (swap-chain) target format **at runtime**.
 ///
-/// This is a downstream patch on top of upstream egui 0.37: vanilla egui-wgpu
+/// This is a downstream patch on top of upstream egui 0.38: vanilla egui-wgpu
 /// only honours [`WgpuConfiguration::preferred_target_format`] at startup and
 /// locks the swap-chain into that format for the lifetime of the
 /// `RenderState`. We need the format to follow the active monitor's HDR
@@ -808,6 +809,32 @@ pub struct WgpuConfiguration {
     /// How to create the wgpu adapter & device
     pub wgpu_setup: WgpuSetup,
 
+    /// On Windows, present egui above the child windows of its windows.
+    ///
+    /// A child window, such as a web view, normally covers everything egui paints. With this,
+    /// egui presents into a `DirectComposition` visual above the child windows instead. egui
+    /// then paints over them, and they show through where egui clears its surface, e.g. under
+    /// an `egui::EmbeddedView` below egui's surface.
+    ///
+    /// The surface keeps its alpha from the start, as in a transparent window, since DX12
+    /// can't change the alpha mode of a surface once it is configured.
+    ///
+    /// The surface needs wgpu's DX12 backend, so with [`WgpuSetup::CreateNew`], egui picks a
+    /// DX12 adapter. If egui can't present above the child windows, it logs a warning and
+    /// presents as usual.
+    ///
+    /// Only exists with the `windows-present-above-child-windows` feature.
+    /// Does nothing on other platforms. Off by default.
+    ///
+    /// This will be removed once egui updates to a wgpu release including
+    /// <https://github.com/gfx-rs/wgpu/pull/11392>.
+    //
+    // TODO(gfx-rs/wgpu#11392): Revert this commit once we are on a wgpu with
+    // `Dx12SwapchainKind::DxgiFromTopmostVisual`, which does the same thing.
+    #[doc(hidden)]
+    #[cfg(feature = "windows-present-above-child-windows")]
+    pub present_above_child_windows: bool,
+
     /// Callback for surface status changes.
     ///
     /// Called with the [`wgpu::CurrentSurfaceTexture`] result whenever acquiring a frame
@@ -847,10 +874,12 @@ impl core::fmt::Debug for WgpuConfiguration {
             vulkan_wsi_hdr_gates,
             requested_vulkan_hdr_metadata,
             wgpu_setup,
+            #[cfg(feature = "windows-present-above-child-windows")]
+            present_above_child_windows,
             on_surface_status: _,
         } = self;
-        f.debug_struct("WgpuConfiguration")
-            .field("surface", &surface)
+        let mut f = f.debug_struct("WgpuConfiguration");
+        f.field("surface", &surface)
             .field("wgpu_setup", &wgpu_setup)
             .field("preferred_target_format", &preferred_target_format)
             .field("requested_target_format", &requested_target_format)
@@ -858,8 +887,10 @@ impl core::fmt::Debug for WgpuConfiguration {
             .field("requested_rgb10a2_pq_encode", &requested_rgb10a2_pq_encode)
             .field("gamma22_display_scale", &gamma22_display_scale)
             .field("vulkan_wsi_hdr_gates", &vulkan_wsi_hdr_gates)
-            .field("requested_vulkan_hdr_metadata", &requested_vulkan_hdr_metadata)
-            .finish_non_exhaustive()
+            .field("requested_vulkan_hdr_metadata", &requested_vulkan_hdr_metadata);
+        #[cfg(feature = "windows-present-above-child-windows")]
+        f.field("present_above_child_windows", &present_above_child_windows);
+        f.finish_non_exhaustive()
     }
 }
 
@@ -889,6 +920,8 @@ impl Default for WgpuConfiguration {
             // No display handle available at this point — callers should replace this with
             // `WgpuSetup::from_display_handle(...)` before creating the instance if one is available.
             wgpu_setup: WgpuSetup::without_display_handle(),
+            #[cfg(feature = "windows-present-above-child-windows")]
+            present_above_child_windows: false,
             on_surface_status: Arc::new(|status| match status {
                 wgpu::CurrentSurfaceTexture::Outdated => {
                     // The compositor changed the surface (resize, scale, output, …). wgpu

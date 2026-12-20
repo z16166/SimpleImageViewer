@@ -11,7 +11,7 @@ After bumping `eframe` / `egui` / `egui-wgpu` / `wgpu` / `wgpu-hal` in
 `Cargo.toml`, diff each file below against upstream at the new tag and re-apply
 the fork blocks if still needed.
 
-Current fork baseline: eframe/egui/egui-wgpu 0.37.0, wgpu/wgpu-hal/wgpu-core 30.0.1.
+Current fork baseline: eframe/egui/egui-wgpu 0.38.1, wgpu/wgpu-hal/wgpu-core 30.0.1.
 `alsa-sys` stays on 0.4.0 (cpal/rodio still depend on that line) and `vcpkg` stays on 0.2.15.
 
 ## Platform scope
@@ -30,9 +30,18 @@ Win7 work is gated by the app feature `legacy_win7` and wgpu-hal feature
 
 | File | Topic | Re-apply if |
 |------|--------|-------------|
+| `Cargo.toml` | Default features omit `wgpu/default` and `wgpu/webgl` | Generated upstream `Cargo.toml` turns those back on. Root `wgpu` uses `default-features = false`; Cargo feature unification would otherwise re-enable wgpu default / webgpu / webgl. Keep `Cargo.toml.orig` as upstream; the generated `Cargo.toml` is what compiles. |
+| `Cargo.toml` | `wgpu` dependency features stay `std`, `wgsl`, `dx12`, `vulkan` | Upstream 0.38 added `web`. This app does not build wasm; keep the 3.1.7 native feature set unless a compile actually needs `web`. |
+| `Cargo.toml` | Windows `windows` crate stays required, with DXGI + DirectComposition | HDR color-space sync needs DXGI even when `windows-present-above-child-windows` is off. |
+| `src/lib.rs` | Runtime format / PQ / scRGB / Vulkan HDR mailboxes | App HDR swap-chain hot-swap still talks to `RequestedSurfaceFormat`, `ActiveSurfaceFormat`, `RequestedRgb10a2PqEncode`, `Gamma22DisplayScale`, `VulkanWsiHdrGatesMailbox`, `RequestedVulkanHdrMetadata`. |
 | `src/renderer.rs` | `queue_write_with_fallback` | Upstream still panics when `write_buffer_with` returns `None` on shared multi-viewport renderers (Detached nav, Linux/X11, software backends). |
-| `src/renderer.rs` | `UniformBuffer` padded to 32 bytes | ANGLE GLES rejects 24-byte egui UBO (`BUFFER_BINDINGS_NOT_16_BYTE_ALIGNED`). Safe on all targets; keep `_pad0` / `_ubo_align_pad` in sync with WGSL. |
-| `src/egui.wgsl` | `_pad0`, `_ubo_align_pad` in `Locals` | Must match 32-byte Rust struct above. |
+| `src/renderer.rs` | `UniformBuffer` padded to 32 bytes | ANGLE GLES rejects 24-byte egui UBO (`BUFFER_BINDINGS_NOT_16_BYTE_ALIGNED`). Safe on all targets; keep `_ubo_align_pad` in sync with WGSL. Layout also carries `gamma22_display_scale` and `scrgb_output_scale`. |
+| `src/renderer.rs` | HDR framebuffer shader selection and clear-color conversion | PQ / gamma22 / scRGB UI still depends on the patched entry points. |
+| `src/renderer.rs` | Rebuild `clear_pipeline` in `recreate_pipeline_for_target_format` | egui 0.38 `Primitive::Clear` compiles against the surface format. A runtime HDR/SDR format switch must recreate this pipeline with the main egui pipeline. |
+| `src/egui.wgsl` | `_ubo_align_pad` in `Locals` | Must match 32-byte Rust struct above, including `gamma22_display_scale` and `scrgb_output_scale`. |
+| `src/egui.wgsl` | PQ / gamma22 / scRGB fragment entry points | Keep in sync with `renderer.rs` HDR shader selection. |
+| `src/winit.rs` | DXGI color-space sync, Linux Vulkan HDR color space / metadata, present-after runtime format / PQ switch | HDR monitor drag and Rgb10a2 encoding switch still depend on these helpers. |
+| `src/vulkan_hdr.rs` | Linux Vulkan HDR helpers | Fork-only file. Copy it forward on every egui-wgpu bump. |
 
 ## patched-crates/wgpu-hal (Win7 only: `legacy-win7-gles`)
 
@@ -66,7 +75,7 @@ Redistributables for the Win7 CI zip (not patched crates):
 | `src/native/glow_integration.rs` | Same `logic` + autosave patches as wgpu | Same as above for glow backend. |
 | `src/native/epi_integration.rs` | ROOT `update` skips duplicate `logic` | Must stay paired with wgpu/glow `logic` call sites. |
 | `src/native/epi_integration.rs` | Non-Windows maximized first show calls `after_first_show` | X11 drops maximize/fullscreen requested on a hidden window. Keep Windows `SW_SHOWMAXIMIZED`. |
-| `Cargo.toml` | `monochrome_emoji_fonts` feature | Fork-only. Not in `Cargo.toml.orig`. egui 0.37 default fonts omit menu glyphs. |
+| `Cargo.toml` | `monochrome_emoji_fonts` feature | Fork-only. Not in `Cargo.toml.orig`. egui 0.38 default fonts omit menu glyphs. |
 | `src/epi.rs` | `LogicPass`, `Frame::painting_viewport_id`, `App::logic` docs | Fork contract: `Frame` = ROOT integration; pass names painting viewport. Re-apply when upstream changes `App` trait or `Frame`. |
 | `src/web/app_runner.rs` | `LogicPass::root()` on web `logic()` | Web has no multi-viewport paint fork; pass must stay API-compatible. |
 

@@ -3,7 +3,7 @@
 /// Apply density scaling (0-255) to a layer-sized mask buffer.
 /// Density 255 = no change, density 0 = all zero (fully transparent).
 pub(crate) fn apply_mask_density(mask: &mut [u8], density: u8) {
-    if density >= 255 {
+    if density == 255 {
         return;
     }
     if density == 0 {

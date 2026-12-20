@@ -739,7 +739,7 @@ impl ImageViewerApp {
         let Some(texture) = self.texture_cache.get(index) else {
             return false;
         };
-        let size = texture.size();
+        let size = texture.resolution();
         let preview_w = size[0] as u32;
         let preview_h = size[1] as u32;
         let strip_max_side = self

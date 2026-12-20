@@ -239,8 +239,8 @@ pub const CRASH_DIALOG_FALLBACK_TITLE: &str = "Application Error";
 pub const CRASH_DIALOG_FALLBACK_MSG: &str = "An unexpected error occurred.\n\nDiagnostic info has been copied to the clipboard and saved to the crash report file.";
 
 /// Default position for the settings window.
-/// Golden ratio φ — settings window minimum height uses width / height = φ.
-pub const GOLDEN_RATIO: f32 = 1.618_034;
+/// Golden ratio phi -- settings window minimum height uses width / height = phi.
+pub const GOLDEN_RATIO: f32 = std::f32::consts::GOLDEN_RATIO;
 /// Minimum width for the settings window.
 pub const SETTINGS_WINDOW_MIN_WIDTH: f32 = 550.0;
 /// Default width for the settings window.

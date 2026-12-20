@@ -48,7 +48,7 @@ pub(super) const DIRECTORY_TREE_EMBEDDED_SIDE_PANEL_ID: &str = "siv_directory_tr
 
 /// Persisted id of the embedded nav panel.
 ///
-/// egui 0.37 stores `PanelState` at `parent.scope_id().with(id_salt)`.
+/// egui 0.38 stores `PanelState` at `parent.scope_id().with(id_salt)`.
 /// This panel is shown on the root `Ui` of the root viewport.
 pub(crate) fn embedded_directory_tree_panel_id() -> egui::Id {
     egui::ViewportId::ROOT
@@ -75,7 +75,7 @@ pub(crate) fn embedded_side_panel_clamped_width(
 /// Keep the pre-show rect unless the user is dragging, or this frame is the
 /// one where egui persists the released size.
 ///
-/// egui 0.37 skips `PanelState` writes while the handle is dragged. On the
+/// egui 0.38 skips `PanelState` writes while the handle is dragged. On the
 /// release frame it writes the new width, but the rect captured before
 /// `Panel::show` is still the pre-drag size. Restoring that rect snaps the
 /// splitter back.

@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.95"
 name = "eframe"
-version = "0.37.0"
+version = "0.38.1"
 authors = ["Emil Ernerfeldt <emil.ernerfeldt@gmail.com>"]
 build = false
 include = [
@@ -71,7 +71,7 @@ default = [
     "x11",
 ]
 default_fonts = ["egui/default_fonts"]
-# egui 0.37 no longer bundles Noto Emoji / emoji-icon-font in default_fonts.
+# egui 0.38 still omits Noto Emoji / emoji-icon-font from default_fonts.
 # Menus and dialogs use those glyphs (folder, gear, warning, play).
 monochrome_emoji_fonts = ["default_fonts", "egui/monochrome_emoji_fonts"]
 experimental = ["egui/experimental"]
@@ -139,17 +139,17 @@ default-features = false
 version = "0.2.12"
 
 [dependencies.egui]
-version = "0.37.0"
+version = "0.38.1"
 features = ["bytemuck"]
 default-features = false
 
 [dependencies.egui_glow]
-version = "0.37.0"
+version = "0.38.1"
 optional = true
 default-features = false
 
 [dependencies.egui_inspection]
-version = "0.37.0"
+version = "0.38.1"
 features = ["plugin"]
 optional = true
 default-features = false
@@ -159,7 +159,7 @@ version = "0.17.0"
 optional = true
 
 [dependencies.log]
-version = "0.4.34"
+version = "0.4.35"
 features = ["std"]
 
 [dependencies.parking_lot]
@@ -173,7 +173,7 @@ default-features = false
 version = "0.6.2"
 
 [dependencies.ron]
-version = "0.12.2"
+version = "0.12.3"
 features = ["integer128"]
 optional = true
 
@@ -189,7 +189,7 @@ version = "1.1"
 version = "1.1"
 
 [target.'cfg(any(target_os = "macos"))'.dependencies.objc2]
-version = "0.6.4"
+version = "0.6.5"
 
 [target.'cfg(any(target_os = "macos"))'.dependencies.objc2-app-kit]
 version = "0.3.2"
@@ -231,7 +231,7 @@ features = [
 ]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.egui-wgpu]
-version = "0.37.0"
+version = "0.38.1"
 features = [
     "winit",
     "capture",
@@ -240,11 +240,11 @@ optional = true
 default-features = false
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.egui-winit]
-version = "0.37.0"
+version = "0.38.1"
 default-features = false
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.egui_system_font_provider]
-version = "0.37.0"
+version = "0.38.1"
 optional = true
 default-features = false
 
@@ -287,12 +287,12 @@ version = "6.0"
 version = "1.25"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.egui]
-version = "0.37.0"
+version = "0.38.1"
 features = ["web_file"]
 default-features = false
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.egui-wgpu]
-version = "0.37.0"
+version = "0.38.1"
 features = ["capture"]
 optional = true
 default-features = false
@@ -309,7 +309,7 @@ version = "0.3.103"
 version = "2.3"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.send_wrapper]
-version = "0.6"
+version = "0.6.0"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.wasm-bindgen]
 version = "0.2.126"
@@ -504,11 +504,21 @@ level = "warn"
 priority = -1
 
 [lints.rust]
+ambiguous_negative_literals = "warn"
+deprecated_in_future = "warn"
+impl_trait_redundant_captures = "warn"
+macro_use_extern_crate = "warn"
+meta_variable_misuse = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
 trivial_casts = "allow"
 trivial_numeric_casts = "warn"
+unit_bindings = "warn"
+unnameable_types = "warn"
 unsafe_code = "deny"
 unused_import_braces = "warn"
 unused_lifetimes = "warn"
+unused_macro_rules = "warn"
 unused_qualifications = "allow"
 
 [lints.rust.future_incompatible]

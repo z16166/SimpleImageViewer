@@ -298,7 +298,7 @@ impl ImageViewerApp {
         let Some(texture) = preview_texture else {
             return;
         };
-        let size = texture.size();
+        let size = texture.resolution();
         let preview_w = size[0] as u32;
         let preview_h = size[1] as u32;
         if !preview_aspect_matches_logical(preview_w, preview_h, logical.0, logical.1) {
@@ -359,7 +359,7 @@ impl ImageViewerApp {
         let Some(texture) = self.texture_cache.get(index) else {
             return;
         };
-        let size = texture.size();
+        let size = texture.resolution();
         let preview_w = size[0] as u32;
         let preview_h = size[1] as u32;
         let strip_max_side = self

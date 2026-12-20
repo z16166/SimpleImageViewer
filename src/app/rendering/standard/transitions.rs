@@ -69,7 +69,7 @@ impl ImageViewerApp {
             .prev_hdr_image
             .as_ref()
             .map(|h| Vec2::new(h.width as f32, h.height as f32))
-            .or_else(|| self.prev_texture.as_ref().map(|t| t.size_vec2()));
+            .or_else(|| self.prev_texture.as_ref().map(|t| t.resolution_vec2()));
         let has_prev = self.prev_texture.is_some() || self.prev_hdr_image.is_some();
         resolve_transition_prev_layout(
             screen_rect,

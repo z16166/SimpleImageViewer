@@ -203,7 +203,7 @@ impl TextureCache {
     /// Used only to pick the larger GPU handle when promoting into an active tile manager.
     pub fn cached_preview_max_side(&self, index: usize) -> Option<u32> {
         self.entries.get(&index).map(|entry| {
-            let s = entry.handle.size();
+            let s = entry.handle.resolution();
             s[0].max(s[1]) as u32
         })
     }

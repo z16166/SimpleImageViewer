@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use parking_lot::Mutex;
 
 /// Bump when wgpu render pipelines or WGSL change in ways that invalidate on-disk cache bytes.
-const PIPELINE_CACHE_SCHEMA_VERSION: u32 = 12;
+const PIPELINE_CACHE_SCHEMA_VERSION: u32 = 13;
 
 const PIPELINE_CACHE_CLEANUP_THREAD_NAME: &str = "wgpu-cache-cleanup";
 const PIPELINE_CACHE_CLEANUP_JOIN_LABEL: &str = "wgpu pipeline cache cleanup";
