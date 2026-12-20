@@ -295,20 +295,10 @@ jobs:
       - name: Install Mono and NuGet for vcpkg (macOS)
         if: runner.os == 'macOS'
         shell: bash
-        run: |
-          set -euo pipefail
-          # LibRaw openmp: Apple Clang needs Homebrew libomp at configure time.
-          brew install libomp
-          # vcpkg GPR binary caching runs NuGet.exe under Mono on macOS (same pattern as AlmaLinux CI).
-          brew install mono
-          mono --version
-          mkdir -p "${{ github.workspace }}/.nuget-tools"
-          NUGET_EXE="${{ github.workspace }}/.nuget-tools/nuget.exe"
-          if [[ ! -f "${NUGET_EXE}" ]]; then
-            curl -fsSL -o "${NUGET_EXE}" "https://dist.nuget.org/win-x86-commandline/v7.3.1/nuget.exe"
-          fi
-          SOURCE="https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
-          mono "${NUGET_EXE}" setApiKey "${{ secrets.GITHUB_TOKEN }}" -Source "${SOURCE}" || true
+        env:
+          NUGET_API_KEY: ${{ secrets.GITHUB_TOKEN }}
+          NUGET_SOURCE: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+        run: bash scripts/ci/install-macos-vcpkg-tools.sh
 
       - name: Install pkg-config (Windows)
         if: runner.os == 'Windows'
